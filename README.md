@@ -31,21 +31,36 @@ dustrunner=audio.play, config, events, game.read, game.write, input.bind, save, 
 
 ## Driving
 
-| Key | Does |
-|---|---|
-| B | parks the car on clear, level ground near you, whichever way you look |
-| E | gets in (standing beside it) and out |
-| W A S D, or the left stick | drive, brake and reverse, steer |
-| Space | handbrake |
-| L | headlights |
-| G | trunk (T is the game's Wait key) |
+| Key | Controller | Does |
+|---|---|---|
+| B | D-pad down | parks the car on clear, level ground near you, whichever way you look |
+| E | Y | gets in (standing beside it) and out |
+| W | RT | drives |
+| S | LT | brakes, then reverses |
+| A D | left stick | steers |
+| Space | A | handbrake |
+| L | D-pad left | headlights |
+| G | X | trunk (T is the game's Wait key) |
 
-The mouse looks around; the camera swings back behind the car by itself. A car
+The mouse or the right stick looks around; the camera swings back behind the car by itself. A car
 left on its side or roof is lifted and set on its wheels again. The car and its
 trunk are kept in your saves.
 
 **Settings → Code Mods → Dustrunner** has the top speed, engine power, grip,
-camera distance, km/h and every key.
+camera distance, km/h, every key and every controller button.
+
+### On a controller
+
+- **Settings → Input Device must be Controller**, or Automatic Input Switching on. The
+  engine hands a mod either the keys or the controller, never both, so with Controller
+  chosen the car's keys do nothing. The game's *Keyboard and Mouse With a Controller* tweak
+  makes both work.
+- Button names need `Pad` in front: `PadY`, `PadRT`, `PadDpadLeft`, `PadL3`. A plain `Y` is
+  the Y *key*. The names are listed in the settings; `none` leaves one out.
+- RT and LT are on or off: 0.10.1 does not tell a Luau mod how far a trigger is pressed. For
+  a gentle start, push the left stick well forward instead.
+- While you sit in the car, or its prompt is on screen, those buttons do not also do what
+  the game uses them for. D-pad down on foot does: whatever is on that hotkey is used too.
 
 ### Good to know
 

@@ -23,9 +23,33 @@ local player = { feet = vec(0, 0, 0), world = nil }
 local demo = nil -- controls held by Dust_Drive instead of the keys
 local asked_again = 0 -- until when a second press of the call key moves the car
 local clock = 0
+local on_pad = false -- the player is using a controller, as far as can be told
 
 local function tell(text)
     ui.show_message(text)
+end
+
+--- A controller button as it is printed on the controller: "PadDpadLeft" is "D-pad left".
+local function button(bind: string): string
+    local name = string.gsub(bind, "^[Pp]ad", "")
+    local way = string.match(name, "^[Dd]pad(%a+)$")
+    return if way then "D-pad " .. string.lower(way) else name
+end
+
+--- What to press, in words, on whichever the player is using.
+local function press_for(name: string): string
+    return if on_pad and settings.pad[name] then button(settings.pad[name]) else settings.keys[name]
+end
+
+--- 0.10.1 does not say whether the player uses a controller, but the axes give it away: keys
+--- move by whole ones and a stick seldom does, and a stick never looks further than 1, which
+--- a mouse soon does.
+local function notice_device()
+    if math.abs(input.axis("look-x") or 0) > 1 or math.abs(input.axis("look-y") or 0) > 1 then
+        on_pad = false
+    elseif (input.axis("move-x") or 0) % 1 ~= 0 or (input.axis("move-y") or 0) % 1 ~= 0 then
+        on_pad = true
+    end
 end
 
 local function table_of(v)
@@ -281,7 +305,7 @@ end
 
 --- Where to start a line of text to centre it (0.10.1 draws every `align` from the left).
 local function middle(text): number
-    return 0.5 - 0.0033 * #(text or "")
+    return 0.5 - 0.004 * #(text or "")
 end
 
 local AMBER = { r = 1, g = 0.76, b = 0.3, a = 1 }
@@ -376,7 +400,14 @@ local function read_controls(state)
     end
     local go = input.axis("move-y") or 0
     c.steer = clamp(input.axis("move-x") or 0, -1, 1)
-    c.handbrake = input.is_pressed(CAR.id .. ".handbrake") or false
+    c.handbrake = input.is_pressed(CAR.id .. ".handbrake") or input.is_pressed(CAR.id .. ".pad.handbrake") or false
+    if input.is_pressed(CAR.id .. ".pad.brake") then
+        go = -1
+    elseif input.is_pressed(CAR.id .. ".pad.throttle") then
+        go = 1
+    elseif on_pad and math.abs(go) < math.max(0.4, math.abs(c.steer)) then
+        go = 0 -- the stick is steering; it drives only when pushed well forward or back
+    end
     c.throttle, c.brake = 0, 0
     local speed = car.speed or 0
     if go > 0.05 then
@@ -625,6 +656,10 @@ end
 local function follow(centre, ahead, dt)
     local heading = math.atan2(ahead.x, ahead.y)
     local look_x, look_y = input.axis("look-x") or 0, input.axis("look-y") or 0
+    if on_pad then
+        -- How far the stick is pushed, not how far a mouse went since the last frame; and up is up.
+        look_x, look_y = look_x * 700 * dt, look_y * -560 * dt
+    end
     if math.abs(look_x) + math.abs(look_y) > 0.5 then
         view.turned = clock + 2.5
     end
@@ -702,15 +737,32 @@ local function dashboard()
     hud_text("speed", string.format("%3d %s", speed, unit), { x = 0.86, y = 0.76, font_size = 34, color = AMBER })
     local hint = nil
     if clock < (car.hint_until or 0) then
-        hint = string.format("[%s] Get out   [%s] Handbrake   [%s] Trunk   [%s] Lights", settings.keys.drive, settings.keys.handbrake, settings.keys.trunk, settings.keys.lights)
+        hint = string.format("[%s] Get out   [%s] Handbrake   [%s] Trunk   [%s] Lights", press_for("drive"), press_for("handbrake"), press_for("trunk"), press_for("lights"))
+        if on_pad and settings.pad.throttle and settings.pad.brake then
+            hint = string.format("[%s] Go  [%s] Brake  ", button(settings.pad.throttle), button(settings.pad.brake)) .. string.gsub(hint, "   ", "  ")
+        end
     end
     hud_text("hint", hint, { x = middle(hint), y = 0.8, font_size = 18, color = AMBER })
 end
 
 local HELD = { "Attack", "Block", "Jump", "CrouchSneak", "Vats", "Activate", "ReadyItem", "Grab", "Sprint", "Rest", "TogglePov" }
+local HELD_ON_PAD = { "Hotkey1", "AmmoSwap", "Hotkey3", "Hotkey4" } -- the D-pad
+-- What the game itself does with the buttons that work the car, so that it can be kept from
+-- doing it as well while the car's prompt is up.
+local GAME_USE = { a = "Activate", x = "ReadyItem", y = "Jump", lb = "TogglePov", rb = "Vats", l3 = "CrouchSneak", r3 = "Grab" }
 
 local function show(dt)
-    local prompt = if near() and car.mode ~= "fly" then string.format("[%s] Drive   [%s] Trunk", settings.keys.drive, settings.keys.trunk) else nil
+    notice_device()
+    local prompt = nil
+    if near() and car.mode ~= "fly" then
+        prompt = string.format("[%s] Drive   [%s] Trunk", press_for("drive"), press_for("trunk"))
+        for _, name in if on_pad then { "drive", "trunk" } else {} do
+            local use = settings.pad[name] and GAME_USE[string.lower(button(settings.pad[name]))]
+            if use then
+                input.consume_control(use)
+            end
+        end
+    end
     hud_text("prompt", prompt, { x = middle(prompt), y = 0.72, font_size = 18, color = AMBER })
     if not car or not car.shown then
         return
@@ -735,6 +787,9 @@ local function show(dt)
     shine(centre, ahead, up)
     if seated then
         for _, name in HELD do
+            input.consume_control(name)
+        end
+        for _, name in if on_pad then HELD_ON_PAD else {} do
             input.consume_control(name)
         end
         local _, next_ahead, next_up = Physics.axes(turn)
@@ -803,6 +858,11 @@ function on_init()
             call = key("key_call", "B"), drive = key("key_drive", "E"), trunk = key("key_trunk", "G"),
             lights = key("key_lights", "L"), handbrake = key("key_handbrake", "Space"),
         },
+        pad = {
+            call = key("pad_call", "PadDpadDown"), drive = key("pad_drive", "PadY"), trunk = key("pad_trunk", "PadX"),
+            lights = key("pad_lights", "PadDpadLeft"), handbrake = key("pad_handbrake", "PadA"),
+            throttle = key("pad_throttle", "PadRT"), brake = key("pad_brake", "PadLT"),
+        },
     }
     Physics.setup(CAR, settings)
     origin_height = Physics.com_height() + LIFT
@@ -813,6 +873,15 @@ function on_init()
     events_v02.subscribe("input-action")
     for name, bind in settings.keys do
         input.register_action(CAR.id .. "." .. name, bind)
+    end
+    -- A controller's buttons need their "Pad" in front: plain "A" or "Y" is a key. They are heard
+    -- only while Input Device is Controller, and the keys only while it is not.
+    for name, bind in settings.pad do
+        if string.lower(string.sub(bind, 1, 3)) == "pad" then
+            input.register_action(CAR.id .. ".pad." .. name, bind)
+        else
+            settings.pad[name] = nil
+        end
     end
     register("Spawn", {}, call_car)
     register("Enter", {}, function() -- from any distance, for tests
@@ -871,6 +940,7 @@ function on_event(kind, data)
 end
 
 -- Every mod hears of every mod's keys, by name alone, so the names carry the mod's id.
+local ON_PAD = CAR.id .. ".pad." -- in front of the same names, for a controller's buttons
 local ON_KEY = {
     [CAR.id .. ".call"] = call_car,
     [CAR.id .. ".drive"] = function()
@@ -907,7 +977,13 @@ function on_event_v02(kind, data)
         end
         show(data.dt)
     elseif kind == "input-action" and data.pressed then
-        local press = ON_KEY[data.name]
+        local name = data.name
+        if string.sub(name, 1, #ON_PAD) == ON_PAD then
+            on_pad, name = true, CAR.id .. "." .. string.sub(name, #ON_PAD + 1)
+        elseif ON_KEY[name] or name == CAR.id .. ".handbrake" then
+            on_pad = false
+        end
+        local press = ON_KEY[name]
         if press then
             press()
         end
