@@ -28,22 +28,14 @@ import tempfile
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-MOD = os.path.dirname(HERE)  # the Dustrunner mod folder is this tool's sibling
-sys.path[:0] = [HERE, MOD]
-
-# The suite's nvts package, when this checkout lives inside the test suite.
-_probe = MOD
-for _ in range(4):
-    _probe = os.path.dirname(_probe)
-    if os.path.isdir(os.path.join(_probe, "nvts")):
-        sys.path[:0] = [_probe]
-        break
+ROOT = os.path.dirname(os.path.dirname(HERE))
+sys.path[:0] = [HERE, ROOT]
 
 import build_dustrunner  # noqa: E402
 import glb  # noqa: E402
 from nvts.config import ConfigError, load_config  # noqa: E402
 
-TEMPLATE = MOD
+TEMPLATE = os.path.join(ROOT, "mods", "dustrunner")
 NOTICE = "Holds artwork converted from the game. For your own use: do not share or upload it."
 FRONT = {  # which way the model faces -> how to turn it to face +y
     "+y": lambda p: p,
