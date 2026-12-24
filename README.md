@@ -140,7 +140,7 @@ second, and hands the engine one push a step. Change numbers there, then:
 
 ```bash
 python3 vehicle-tools/simulate.py                    # 40 driving tests in a few seconds, no game
-python3 -m nvts run --layer vehicle                  # six drives in the game
+python3 -m nvts run --layer vehicle                  # seven tests in the game
 ```
 
 `simulate.py` needs [`luau`](https://github.com/luau-lang/luau/releases) on the
