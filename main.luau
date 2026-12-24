@@ -376,7 +376,13 @@ local function read_controls(state)
     end
     local go = input.axis("move-y") or 0
     c.steer = clamp(input.axis("move-x") or 0, -1, 1)
-    c.handbrake = input.is_pressed(CAR.id .. ".handbrake") or false
+    c.handbrake = input.is_pressed(CAR.id .. ".handbrake") or input.is_pressed(CAR.id .. ".pad.handbrake") or false
+    -- Controller triggers: RT accelerates, LT brakes and reverses (standard car-game controls).
+    if input.is_pressed(CAR.id .. ".pad.throttle") then
+        go = 1
+    elseif input.is_pressed(CAR.id .. ".pad.brake") then
+        go = -1
+    end
     c.throttle, c.brake = 0, 0
     local speed = car.speed or 0
     if go > 0.05 then
@@ -811,8 +817,24 @@ function on_init()
     events.subscribe("game-loaded")
     events_v02.subscribe("movement-tick")
     events_v02.subscribe("input-action")
+    -- Standard car-game controller buttons, registered beside the keyboard keys:
+    -- Y gets in and out, A handbrakes, RT accelerates, LT brakes, D-Pad Down calls the
+    -- car, X opens the trunk, D-Pad Left toggles the lights.
+    local PAD = {
+        call = "D-Pad Down", drive = "Y", trunk = "X", lights = "D-Pad Left",
+        handbrake = "A", throttle = "RT", brake = "LT",
+    }
     for name, bind in settings.keys do
         input.register_action(CAR.id .. "." .. name, bind)
+        local pad = PAD[name]
+        if pad then
+            input.register_action(CAR.id .. ".pad." .. name, pad)
+        end
+    end
+    for name, bind in PAD do
+        if not settings.keys[name] then
+            input.register_action(CAR.id .. ".pad." .. name, bind)
+        end
     end
     register("Spawn", {}, call_car)
     register("Enter", {}, function() -- from any distance, for tests
@@ -907,7 +929,7 @@ function on_event_v02(kind, data)
         end
         show(data.dt)
     elseif kind == "input-action" and data.pressed then
-        local press = ON_KEY[data.name]
+        local press = ON_KEY[data.name] or ON_KEY[data.name:gsub("^" .. CAR.id .. "%.pad%.", CAR.id .. ".")]
         if press then
             press()
         end
