@@ -273,7 +273,7 @@ def write_measurements(
     """The Luau file that tells the mod the model's size, so both always agree."""
     lo, hi = parts["chassis"].bounds()
     lines = [
-        "-- Written by tools/vehicle: the measurements of the model in assets/. Game units",
+        "-- Written by vehicle-tools: the measurements of the model in assets/. Game units",
         "-- (70 to a metre), x right, y forward, z up from the ground. Build the model again",
         "-- instead of editing this file.",
         "CAR = {",
@@ -304,7 +304,7 @@ def write_measurements(
 
 def main() -> int:
     if len(sys.argv) != 2:
-        print("usage: python tools/vehicle/glb.py MODEL.glb   (checks a model for the vehicle mod)", file=sys.stderr)
+        print("usage: python vehicle-tools/glb.py MODEL.glb   (checks a model for the vehicle mod)", file=sys.stderr)
         return 2
     try:
         errors, facts = check(sys.argv[1])

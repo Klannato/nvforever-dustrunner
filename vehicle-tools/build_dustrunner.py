@@ -1,6 +1,6 @@
 """Build the Dustrunner's model, engine sound and measurements from nothing.
 
-    python tools/vehicle/build_dustrunner.py
+    python vehicle-tools/build_dustrunner.py
 
 Everything is generated here (no game or third-party assets), so the mod may be
 shared. Standard library only; the output is the same on every run.
@@ -17,7 +17,7 @@ import zlib
 
 import glb
 
-MOD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "mods", "dustrunner")
+MOD = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 TRACK = 58.0  # half the distance between left and right hubs
 AXLE = 86.0  # hubs ahead of and behind the middle

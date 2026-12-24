@@ -1,8 +1,8 @@
 # Dustrunner — a drivable car for NVForever
 
-`mods/dustrunner` is a car you can drive, as a NVForever code mod: no ESP, no
+This is a car you can drive, as a NVForever code mod: no ESP, no
 xNVSE, no game assets. It replaces the upstream `wasteland-buggy` example, which
-cannot be driven on NVForever 0.10.1 ([why](engine-bugs.md)). `tools/vehicle`
+cannot be driven on NVForever 0.10.1 ([why](https://github.com/Klannato/nvforever-testsuite/blob/main/docs/engine-bugs.md)). `vehicle-tools`
 builds its model, checks models you make, and turns the game's own cars into
 mods for your own use.
 
@@ -12,8 +12,8 @@ has not been tried on a TTW stack yet.
 
 ## Install
 
-1. Copy `mods/dustrunner` into the `codemods` folder of your NVForever home, for
-   example `<profile>/NVForever/codemods/dustrunner`.
+1. Copy this folder into the `codemods` folder of your NVForever home and call it
+   `dustrunner`, for example `<profile>/NVForever/codemods/dustrunner`.
 2. Start the game, open **Settings → Code Mods**, switch **Dustrunner** on and
    accept its permissions. Switch **Wasteland Buggy** off: it uses the same keys.
 3. Restart the game.
@@ -82,12 +82,16 @@ is nothing to tune by hand when the model changes.
 ### One of the game's cars
 
 ```bash
-python3 tools/vehicle/from_nif.py "meshes/vehicles/car10.nif" --mod my-mods/old-sedan --name "Old sedan"
+python3 vehicle-tools/from_nif.py "meshes/vehicles/car10.nif" --mod my-mods/old-sedan --name "Old sedan"
 ```
 
 This finds the model and its textures in the game's archives, fits new wheels
-where the old hubs were, and writes a complete mod with its own id. It needs `nvts.json` (or `--engine-dir` and
-`--data-dir`) for `fnvtool` and the game's files. Copy the folder into
+where the old hubs were, and writes a complete mod with its own id. It is the
+one tool here that needs
+[nvforever-testsuite](https://github.com/Klannato/nvforever-testsuite): put this
+folder at `mods/dustrunner` in it, or its folder in `PYTHONPATH`. It finds
+`fnvtool` and the game's files through `nvts.json`, or `--engine-dir` and
+`--data-dir`. Copy the folder into
 `codemods` like any other mod.
 
 | Option | For |
@@ -117,15 +121,15 @@ Export a `.glb` (+Y up, images embedded, no compression) in which one node named
 file. Then:
 
 ```bash
-python3 tools/vehicle/glb.py my-car.glb   # says what would stop it loading or driving
+python3 vehicle-tools/glb.py my-car.glb   # says what would stop it loading or driving
 ```
 
 It checks names, pivots and the engine's limits (16 MB, 200,000 vertices, 256
-parts, 32 textures of 2048). Copy `mods/dustrunner`, give it its own `id`,
+parts, 32 textures of 2048). Copy this folder, give it its own `id`,
 `name` and `function-prefix` in `codemod.toml`, and put the same id and prefix
 and the hub positions that `glb.py` printed into `car.luau`.
 
-`python3 tools/vehicle/build_dustrunner.py` builds the Dustrunner itself, sound
+`python3 vehicle-tools/build_dustrunner.py` builds the Dustrunner itself, sound
 included; everything in it is made by that script and is under this
 repository's licence.
 
@@ -135,7 +139,7 @@ repository's licence.
 second, and hands the engine one push a step. Change numbers there, then:
 
 ```bash
-python3 tools/vehicle/simulate.py                    # 40 driving tests in a few seconds, no game
+python3 vehicle-tools/simulate.py                    # 40 driving tests in a few seconds, no game
 python3 -m nvts run --layer vehicle                  # six drives in the game
 ```
 

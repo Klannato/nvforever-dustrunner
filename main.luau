@@ -1,11 +1,11 @@
 -- The Dustrunner: a car to drive around the wasteland. No plugin and no quest needed.
 --
--- car.luau      the model's measurements, written by tools/vehicle
+-- car.luau      the model's measurements, written by vehicle-tools
 -- physics.luau  how it moves
 -- main.luau     calling it, getting in and out, the camera, sound, lights and saves
 --
--- To drive another model, replace assets/ and car.luau (see docs/vehicles.md in the
--- test suite). Nothing below knows what the car looks like.
+-- To drive another model, replace assets/ and car.luau (see README.md).
+-- Nothing below knows what the car looks like.
 
 local PLAYER = 0x14
 local vec, dot, length = vector.create, vector.dot, vector.magnitude

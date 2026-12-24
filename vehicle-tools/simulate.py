@@ -1,6 +1,6 @@
 """Run the car's physics on made-up ground, without the game.
 
-    python tools/vehicle/simulate.py [MOD_FOLDER]
+    python vehicle-tools/simulate.py [MOD_FOLDER]
 
 Needs the `luau` command (https://github.com/luau-lang/luau/releases) on PATH or
 named in the LUAU environment variable. Exits 1 when a test fails and 2 when
@@ -20,7 +20,7 @@ PARTS = ("car.luau", "physics.luau", "tests/sim.luau")
 
 
 def main() -> int:
-    mod = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "..", "..", "mods", "dustrunner")
+    mod = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(HERE)
     luau = os.environ.get("LUAU") or shutil.which("luau")
     if not luau:
         print("luau is not installed: put it on PATH or set LUAU", file=sys.stderr)
