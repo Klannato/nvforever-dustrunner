@@ -24,21 +24,41 @@ local demo = nil -- controls held by Dust_Drive instead of the keys
 local asked_again = 0 -- until when a second press of the call key moves the car
 local clock = 0
 local on_pad = false -- the player is using a controller, as far as can be told
+-- What the screen says. The Dustrunner HUD mod, when installed, draws it in the game's own font;
+-- without it, it is drawn here, in the only font a code mod has. A code mod and a script can only
+-- share the game's globals, so the two talk through one that nothing in the game uses: a number
+-- above 0 from here says what to draw, and the HUD mod answers -1, or -2 while the crosshair is on
+-- something that needs the same buttons.
+local lines = { prompt = "", hint = "", speed = "" }
+local SIGNAL = forms.resolve("FalloutNV.esm", 0xA080C) -- PortableTurretDamage
+local hud_answered = -10 -- when it last did
+local hud_wait = 0 -- for how long there has been something to draw and no answer
+local aiming = false
+local usual = true -- the buttons are the usual ones, which are all that the HUD mod can name
 
 local function tell(text)
     ui.show_message(text)
 end
 
---- A controller button as it is printed on the controller: "PadDpadLeft" is "D-pad left".
+--- A controller button as it is printed on the controller: "PadDpadLeft" is "D-Pad Left".
 local function button(bind: string): string
     local name = string.gsub(bind, "^[Pp]ad", "")
     local way = string.match(name, "^[Dd]pad(%a+)$")
-    return if way then "D-pad " .. string.lower(way) else name
+    return if way then "D-Pad " .. way else name
 end
 
 --- What to press, in words, on whichever the player is using.
 local function press_for(name: string): string
     return if on_pad and settings.pad[name] then button(settings.pad[name]) else settings.keys[name]
+end
+
+--- "Y) Drive   X) Trunk", as the game writes its own.
+local function prompts(list): string
+    local out = {}
+    for i, pair in list do
+        out[i] = press_for(pair[1]) .. ") " .. pair[2]
+    end
+    return table.concat(out, "   ")
 end
 
 --- 0.10.1 does not say whether the player uses a controller, but the axes give it away: keys
@@ -86,7 +106,10 @@ end
 -- --- the car's life ----------------------------------------------------------------
 local function define()
     local seat = CAR.seat or { x = -19, y = -8, z = 40 }
-    local doors = math.max(-CAR.hull_min.x, CAR.hull_max.x) + 36
+    -- The engine keeps a box of 96 by 180 around every car, which does not turn with it. A spot
+    -- that touches it counts as blocked, and with both doors blocked the player lands on the
+    -- roof; 140 is clear of the box whichever way the car faces.
+    local doors = math.max(-CAR.hull_min.x + 36, CAR.hull_max.x + 36, 140)
     local ok, problem = vehicles.define_vehicle({
         vehicle_key = "car",
         name = CAR.name,
@@ -734,15 +757,46 @@ local function dashboard()
         unit, per = "km/h", KMH
     end
     local speed = math.floor(math.abs(car.speed or 0) / per + 0.5)
-    hud_text("speed", string.format("%3d %s", speed, unit), { x = 0.86, y = 0.76, font_size = 34, color = AMBER })
-    local hint = nil
+    lines.speed = string.format("%d %s", speed, unit)
     if clock < (car.hint_until or 0) then
-        hint = string.format("[%s] Get out   [%s] Handbrake   [%s] Trunk   [%s] Lights", press_for("drive"), press_for("handbrake"), press_for("trunk"), press_for("lights"))
+        local list = { { "drive", "Get Out" }, { "handbrake", "Handbrake" }, { "trunk", "Trunk" }, { "lights", "Lights" } }
         if on_pad and settings.pad.throttle and settings.pad.brake then
-            hint = string.format("[%s] Go  [%s] Brake  ", button(settings.pad.throttle), button(settings.pad.brake)) .. string.gsub(hint, "   ", "  ")
+            table.insert(list, 1, { "throttle", "Go" })
+            table.insert(list, 2, { "brake", "Brake" })
         end
+        lines.hint = prompts(list)
     end
-    hud_text("hint", hint, { x = middle(hint), y = 0.8, font_size = 18, color = AMBER })
+end
+
+--- Hand the lines to the HUD mod, or draw them here when it does not answer.
+local function draw_lines(dt)
+    local answer = globals.get(SIGNAL)
+    if answer < 0 then
+        hud_answered, aiming = clock, answer < -1.5
+    elseif clock - hud_answered > 1 then
+        aiming = false
+    end
+    local what = 0
+    if lines.prompt ~= "" then
+        what = 1
+    elseif lines.speed ~= "" then
+        what = if lines.hint ~= "" then 3 else 2
+    end
+    local say = 1000000 + what * 1000 + (if on_pad then 10000 else 0) + (if settings.metric then 20000 else 0)
+    if what > 1 then
+        say += math.min(999, tonumber(string.match(lines.speed, "%d+")) or 0)
+    end
+    if answer < 0 or answer ~= say then
+        globals.set(SIGNAL, if usual then say else 1000000)
+    end
+    hud_wait = if what ~= 0 and (not usual or clock - hud_answered > 0.5) then hud_wait + dt else 0
+    local own = hud_wait > 0.5 or (what ~= 0 and not usual)
+    local function mine(name)
+        return if own and lines[name] ~= "" then lines[name] else nil
+    end
+    hud_text("speed", mine("speed"), { x = 0.86, y = 0.76, font_size = 34, color = AMBER })
+    hud_text("hint", mine("hint"), { x = middle(lines.hint), y = 0.8, font_size = 18, color = AMBER })
+    hud_text("prompt", mine("prompt"), { x = middle(lines.prompt), y = 0.72, font_size = 18, color = AMBER })
 end
 
 local HELD = { "Attack", "Block", "Jump", "CrouchSneak", "Vats", "Activate", "ReadyItem", "Grab", "Sprint", "Rest", "TogglePov" }
@@ -753,9 +807,9 @@ local GAME_USE = { a = "Activate", x = "ReadyItem", y = "Jump", lb = "TogglePov"
 
 local function show(dt)
     notice_device()
-    local prompt = nil
-    if near() and car.mode ~= "fly" then
-        prompt = string.format("[%s] Drive   [%s] Trunk", press_for("drive"), press_for("trunk"))
+    lines.prompt, lines.hint, lines.speed = "", "", ""
+    if near() and car.mode ~= "fly" and not aiming then
+        lines.prompt = prompts({ { "drive", "Drive" }, { "trunk", "Trunk" } })
         for _, name in if on_pad then { "drive", "trunk" } else {} do
             local use = settings.pad[name] and GAME_USE[string.lower(button(settings.pad[name]))]
             if use then
@@ -763,8 +817,8 @@ local function show(dt)
             end
         end
     end
-    hud_text("prompt", prompt, { x = middle(prompt), y = 0.72, font_size = 18, color = AMBER })
     if not car or not car.shown then
+        draw_lines(dt)
         return
     end
     local state = vehicles.get_vehicle_state(car.handle)
@@ -795,6 +849,9 @@ local function show(dt)
         local _, next_ahead, next_up = Physics.axes(turn)
         follow(pos - next_up * LIFT, next_ahead, dt)
         dashboard()
+    end
+    draw_lines(dt)
+    if seated then
         if engine_sound then
             local revs = clamp(math.abs(car.speed or 0) / settings.top_speed, 0, 1)
             local gear = (revs * 4) % 1 -- the note climbs and drops as if changing up
@@ -864,6 +921,10 @@ function on_init()
             throttle = key("pad_throttle", "PadRT"), brake = key("pad_brake", "PadLT"),
         },
     }
+    local keys, pad = settings.keys, settings.pad
+    usual = string.lower(table.concat({ keys.drive, keys.trunk, keys.lights, keys.handbrake }, " ")) == "e g l space"
+        and string.lower(table.concat({ pad.drive, pad.trunk, pad.lights, pad.handbrake, pad.throttle, pad.brake }, " "))
+            == "pady padx paddpadleft pada padrt padlt"
     Physics.setup(CAR, settings)
     origin_height = Physics.com_height() + LIFT
     define()
@@ -944,9 +1005,11 @@ local ON_PAD = CAR.id .. ".pad." -- in front of the same names, for a controller
 local ON_KEY = {
     [CAR.id .. ".call"] = call_car,
     [CAR.id .. ".drive"] = function()
-        return if seated then leave() else enter(false)
+        return if seated then leave() else not aiming and enter(false)
     end,
-    [CAR.id .. ".trunk"] = open_trunk,
+    [CAR.id .. ".trunk"] = function()
+        return (seated or not aiming) and open_trunk()
+    end,
     [CAR.id .. ".lights"] = function()
         if seated then
             car.lights = not car.lights

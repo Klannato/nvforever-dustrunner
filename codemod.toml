@@ -1,6 +1,6 @@
 id = "dustrunner"
 name = "Dustrunner"
-version = "1.1.0"
+version = "1.2.0"
 api = "0.3.1"
 runtime = "luau"
 scripts = ["car.luau", "physics.luau", "main.luau"]

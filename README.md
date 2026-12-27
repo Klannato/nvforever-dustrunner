@@ -62,6 +62,13 @@ camera distance, km/h, every key and every controller button.
 - While you sit in the car, or its prompt is on screen, those buttons do not also do what
   the game uses them for. D-pad down on foot does: whatever is on that hotkey is used too.
 
+### On the screen
+
+The mod draws its prompts and speed itself, in the only font a code mod has. A companion HUD mod can draw
+them in the game's font instead: the two talk through the unused game global `PortableTurretDamage`, as
+described above `SIGNAL` in `main.luau`. While the crosshair is on something to use or loot, that mod says so
+and the car leaves its buttons alone. With any button changed from its default, the car draws the text itself.
+
 ### Good to know
 
 - **Get out before you fast-travel.** The engine keeps the driver in the seat, so
