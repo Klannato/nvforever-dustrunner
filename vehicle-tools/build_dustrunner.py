@@ -3,7 +3,7 @@
     python vehicle-tools/build_dustrunner.py
 
 Everything is generated here (no game or third-party assets), so the mod may be
-shared. Standard library only; the output is the same on every run.
+shared. The looks need numpy and Pillow; the output is the same on every run.
 """
 
 from __future__ import annotations
@@ -26,13 +26,8 @@ TYRE_WIDTH = 20.0
 STEERING_AXIS = (0.0, -0.82, 0.57)
 
 
-# The paint jobs: key, name, paint, what shows where it has worn off. The first is assets/dustrunner.glb.
-COLOURS = [
-    ("rust", "Rust", (0.62, 0.27, 0.10), (0.24, 0.13, 0.08)),
-    ("olive", "Olive Drab", (0.27, 0.30, 0.14), (0.20, 0.14, 0.09)),
-    ("blue", "Atomic Blue", (0.16, 0.38, 0.50), (0.23, 0.14, 0.09)),
-    ("black", "Highwayman Black", (0.055, 0.055, 0.06), (0.21, 0.13, 0.09)),
-]
+# The finish of each material; the paint tools' names are in paint.py.
+FINISH = {"paint": "paint", "frame": "metal", "steel": "steel", "rubber": "rubber", "seat": "seat", "spring": "copper", "lamp": "glass", "tail_lamp": "lamp"}
 
 
 # --- vectors -----------------------------------------------------------------
@@ -357,6 +352,62 @@ def shade(part: glb.Part) -> None:
         mesh.colors = colors
 
 
+def paint_all(parts: dict) -> tuple[list, dict]:
+    """The pictures, and the parts laid out on them. The paint tools count y towards the tail, and draw a
+    face at a time: neighbours that make one smooth or flat sheet need not be one here."""
+    import numpy as np
+
+    looks.use("dustrunner")
+    turn = np.array([-1.0, -1.0, 1.0])
+
+    class Sheets:
+        def __init__(self, part, about_hub):
+            self.parts, at = {}, np.zeros(3) if about_hub else np.array(part.pivot)
+            for material, mesh in part.meshes.items():
+                pos, nor = (np.array(mesh.positions) + at) * turn, np.array(mesh.normals) * turn
+                tris = np.array(mesh.triangles())
+                for corners in _faces(tris):
+                    name = FINISH[material]
+                    if about_hub:
+                        name = {"rubber": "tyre", "steel": "disc"}[material]
+                    elif material == "rubber" and part is parts["chassis"] and _is_spare(pos[corners]):
+                        name = "tyre"
+                    old = {c: i for i, c in enumerate(corners)}
+                    tri = [[old[c] for c in t] for t in tris[np.isin(tris[:, 0], corners)]]
+                    self.parts.setdefault(name, []).append(
+                        (pos[corners], nor[corners], np.zeros((len(corners), 2)), np.array(tri), np.ones(len(corners)), None, "body"))
+
+    body, stick, wheel_ = Sheets(parts["chassis"], False), Sheets(parts[glb.STEERING], False), Sheets(parts["wheel_fl"], True)
+    skins = [bake([body, stick], "skin", 2048), bake([wheel_], "wheels", 1024)]
+    out = {}
+    for name, part in parts.items():
+        hub = name in glb.WHEELS
+        new = out[name] = glb.Part(part.pivot)
+        for material, pieces in (wheel_ if hub else stick if name == glb.STEERING else body).parts.items():
+            mesh = new.mesh(material)
+            for pos, nor, uv, tri, dark, *_ in pieces:
+                pos, nor = pos * turn - (0 if hub else np.array(part.pivot)), nor * turn
+                shade_ = dark * (0.78 + 0.22 * np.clip(0.65 + 0.6 * nor[:, 2], 0, 1))
+                rows = (np.round(a, 5).tolist() for a in (pos, nor, uv))
+                mesh.add(*([tuple(r) for r in a] for a in rows), [tuple(map(int, t)) for t in tri], [(round(float(c), 4),) * 3 for c in shade_])
+    return skins, out
+
+
+def _faces(tris):
+    """`face` and `_quad` add corners of their own, so what shares a corner is one face."""
+    groups = []
+    for t in tris.tolist():
+        if groups and groups[-1] & set(t):
+            groups[-1] |= set(t)
+        else:
+            groups.append(set(t))
+    return [sorted(g) for g in groups]
+
+
+def _is_spare(points):
+    return points[:, 1].min() > 96 and points[:, 2].max() > 48
+
+
 # --- sound -------------------------------------------------------------------
 def engine_sound(path: str, rate: int = 22050) -> None:
     """One second of a four-cylinder engine that loops without a click: every
@@ -398,6 +449,11 @@ def boost_sound(path: str, rate: int = 22050) -> None:
 
 
 def main() -> int:
+    global bake, layers, looks
+    import layers
+    import looks
+    from paint import bake
+
     pivot = (-19.0, 26.0, 74.0)
     parts = {"chassis": chassis(pivot)}
     for name in glb.WHEELS:
@@ -407,40 +463,18 @@ def main() -> int:
     for part in parts.values():
         shade(part)
 
-    bare = worn(23, (0.34, 0.33, 0.31), (0.30, 0.17, 0.10), (0.45, 0.37, 0.27), 0.62)
-    materials = [
-        glb.Material("paint", metallic=0.1, roughness=0.62),
-        glb.Material("frame", (0.42, 0.42, 0.44), 0.55, 0.55, texture=bare),
-        glb.Material("steel", metallic=0.6, roughness=0.5, texture=bare),
-        glb.Material("rubber", (0.055, 0.052, 0.05), 0.0, 0.92),
-        glb.Material("seat", (0.17, 0.11, 0.07), 0.0, 0.85),
-        glb.Material("spring", (0.48, 0.10, 0.05), 0.2, 0.55),
-        glb.Material("lamp", (0.95, 0.92, 0.80), 0.0, 0.2, (0.55, 0.50, 0.36)),
-        glb.Material("tail_lamp", (0.55, 0.03, 0.02), 0.0, 0.3, (0.35, 0.02, 0.01)),
-    ]
     exhausts = [(-29, -124, 66.5), (29, -124, 66.5)]
-    glb.add_flames(parts, materials, exhausts)
-    model = os.path.join(MOD, "assets", "dustrunner.glb")
     os.makedirs(os.path.join(MOD, "assets", "audio"), exist_ok=True)
-    lines = ["-- Written by vehicle-tools: the paint jobs in assets/. The first is the one a new car has.", "COLOURS = {"]
-    for i, (key, name, paint, under) in enumerate(COLOURS):
-        materials[0].texture = worn(11, paint, under, (0.55, 0.43, 0.29), 0.66)
-        path = f"assets/dustrunner{'_' + key if i else ''}.glb"
-        glb.write(os.path.join(MOD, path), parts, materials)
-        lines.append(f'    {{ key = "{key}", name = "{name}", asset = "{path}" }},')
-    with open(os.path.join(MOD, "colours.luau"), "w", encoding="utf-8", newline="\n") as fh:
-        fh.write("\n".join(lines + ["}"]) + "\n")
+    skins, painted = paint_all(parts)
+    materials = layers.plain(skins)
+    glb.add_flames(painted, materials, exhausts)
     glb.write_measurements(
-        os.path.join(MOD, "car.luau"), "dustrunner", "Dust_", "Dustrunner", "assets/dustrunner.glb", parts, STEERING_AXIS,
+        os.path.join(MOD, "car.luau"), "dustrunner", "Dust_", "Dustrunner", "assets/rust_none_worn.gltf", parts, STEERING_AXIS,
         exhausts,
     )
     engine_sound(os.path.join(MOD, "assets", "audio", "engine.wav"))
     boost_sound(os.path.join(MOD, "assets", "audio", "boost.wav"))
-    errors, facts = glb.check(model)
-    print("\n".join(facts + [f"FAIL {e}" for e in errors]))
-    triangles = sum(len(m.indices) // 3 for p in parts.values() for m in p.meshes.values())
-    print(f"{triangles} triangles, {os.path.getsize(model) // 1024} KB")
-    return 1 if errors else 0
+    return layers.finish(MOD, painted, materials, skins)
 
 
 if __name__ == "__main__":

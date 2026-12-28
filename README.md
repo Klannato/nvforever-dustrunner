@@ -48,7 +48,7 @@ left on its side or roof is lifted and set on its wheels again. The car and its
 trunk are kept in your saves.
 
 **Settings → Code Mods → Dustrunner** has the top speed, engine power, grip,
-camera distance, km/h, every key and every controller button.
+camera distance, km/h, the trunk limit, every key and every controller button.
 
 ### On a controller
 
@@ -70,19 +70,26 @@ them in the game's font instead: the two talk through the unused game global `Po
 described above `SIGNAL` in `main.luau`. While the crosshair is on something to use or loot, that mod says so
 and the car leaves its buttons alone. With any button changed from its default, the car draws the text itself.
 
-### Colours and vehicle stations
+### Paint and vehicle stations
 
-The car comes in Rust, Olive Drab, Atomic Blue and Highwayman Black (`COLOURS` in `vehicle-tools/build_dustrunner.py`).
-Called with its key it is rust, or whatever colour it already has. The others are for vehicle station mods: another
-code mod can have the car built on a spot in a colour through `mod_interop`; the calls are described in `main.luau`
+The car comes in nine colours, plain or with racing stripes, flames, an army star or a raider's patchwork, road-worn or
+rusted out. Called with its key it is rust, or whatever look it already has. The others are for vehicle station mods: another
+code mod can have the car built on a spot in a look through `mod_interop`; the calls are described in `main.luau`
 under "vehicle stations". With such a mod installed the call key stops working, unless *call_anywhere* is on.
+`Dust_Paint <look>` in the console repaints the car standing there, for testing.
+
+Colour, pattern and dirt are three layers in the same place (`vehicle-tools/layers.py`). All 90 looks share the shape and the
+pictures in `assets/paint`; each has a small `.gltf` that says which of them to use and how to dye them.
 
 ### Good to know
 
 - **Get out before you fast-travel.** The engine keeps the driver in the seat, so
   a trip that starts there ends with you and the car back where it last stood.
-- **Calling a car that has things in its trunk empties it.** The first press only
-  warns; press B again to go ahead.
+- **All vehicles share one trunk**, so nothing is lost when a car is replaced or swapped for another. It is a
+  box in your own save (an unused one of the game's), so weapons keep their condition and mods.
+- **The trunk has no weight limit.** `trunk_limit` in the settings sets one for Hardcore mode: with more
+  pounds than that inside, the vehicle only crawls and cannot boost. This needs the HUD mod, which does the weighing.
+- A car from a save made before version 1.6.0 opens its old trunk once more, with a message, to be emptied.
 - **You see yourself at the wheel**, in what you are wearing. The engine hides the player's own body in a
   vehicle, so the one you see is a copy that exists only while you drive (`driver.luau`). It holds no weapon.
 - People are not solid to it. You drive through them, unharmed.
@@ -144,6 +151,7 @@ It checks names, pivots and the engine's limits (16 MB, 200,000 vertices, 256
 parts, 32 textures of 2048). Copy this folder, give it its own `id`,
 `name` and `function-prefix` in `codemod.toml`, and put the same id and prefix
 and the hub positions that `glb.py` printed into `car.luau`.
+Take `"colours.luau"` out of `scripts` in `codemod.toml`: it lists the Dustrunner's own looks.
 For the driver, `seat` in `car.luau` is where the hips go and `steering` is the wheel's middle and radius.
 `exhausts` are the places the boost's flames come out of; `add_flames` in `vehicle-tools/glb.py` puts them in a model.
 
@@ -156,7 +164,7 @@ stands on two close pairs of wheels and is kept upright; the lean into a bend is
 (`Physics.lean`). `wheels` names each of the two parts twice, left and right of the middle.
 
 `python3 vehicle-tools/build_dustrunner.py` builds the Dustrunner itself, sound
-included; everything in it is made by that script and is under this
+and paint included (about a minute; needs numpy and Pillow); everything in it is made by that script and is under this
 repository's licence.
 
 ## Handling

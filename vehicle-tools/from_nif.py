@@ -21,7 +21,6 @@ import json
 import math
 import os
 import re
-import shutil
 import struct
 import subprocess
 import sys
@@ -29,25 +28,20 @@ import tempfile
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TEMPLATE = os.path.dirname(HERE)  # the Dustrunner itself
 # The test suite's folder, when the mod is in its mods/ folder.
-sys.path[:0] = [HERE, os.path.dirname(os.path.dirname(TEMPLATE))]
+sys.path[:0] = [HERE, os.path.dirname(os.path.dirname(os.path.dirname(HERE)))]
 
 import build_dustrunner  # noqa: E402
 import glb  # noqa: E402
+from new_mod import NOTICE, ConvertError, write_mod  # noqa: E402
 from nvts.config import ConfigError, load_config  # noqa: E402
 
-NOTICE = "Holds artwork converted from the game. For your own use: do not share or upload it."
 FRONT = {  # which way the model faces -> how to turn it to face +y
     "+y": lambda p: p,
     "-y": lambda p: (-p[0], -p[1], p[2]),
     "+x": lambda p: (-p[1], p[0], p[2]),
     "-x": lambda p: (p[1], -p[0], p[2]),
 }
-
-
-class ConvertError(RuntimeError):
-    pass
 
 
 # --- reading the game's files ---------------------------------------------------------
@@ -391,53 +385,6 @@ def new_wheel(radius: float, width: float) -> glb.Part:
         mesh.normals = [glb_unit((n[0] / across, n[1] / out, n[2] / out)) for n in mesh.normals]
     build_dustrunner.shade(part)
     return part
-
-
-def write_mod(folder: str, name: str, parts: dict, materials: list, source: str, track: float = 0.0, settings: dict | None = None) -> str:
-    """A copy of the Dustrunner that drives this model instead, with its own defaults for some
-    settings. Returns the model's path."""
-    mod_id = re.sub(r"[^a-z0-9]+", "-", os.path.basename(os.path.abspath(folder)).lower()).strip("-")
-    if not mod_id or not mod_id[0].isalpha() or mod_id == "dustrunner":
-        raise ConvertError(f"the folder's name becomes the mod's id: {mod_id or folder!r} will not do, pick another")
-    prefix = "".join(w.capitalize() for w in mod_id.split("-")) + "_"
-    toml_path = os.path.join(folder, "codemod.toml")
-    if os.path.exists(toml_path):
-        with open(toml_path, encoding="utf-8") as fh:
-            if NOTICE not in fh.read():
-                raise ConvertError(f"{folder} holds a mod that this tool did not make")
-    elif os.path.isdir(folder) and os.listdir(folder):
-        raise ConvertError(f"{folder} is not empty")
-    os.makedirs(os.path.join(folder, "assets", "audio"), exist_ok=True)
-    for file in ("physics.luau", "driver.luau", "main.luau", "config.toml", "assets/audio/engine.wav", "assets/audio/boost.wav"):
-        shutil.copyfile(os.path.join(TEMPLATE, file), os.path.join(folder, file))
-    config = os.path.join(folder, "config.toml")
-    with open(config, encoding="utf-8") as fh:
-        text = fh.read()
-    for key, value in (settings or {}).items():
-        text, n = re.subn(rf"(?m)^(\[{key}\]\ntype = .*\ndefault = ).*$", lambda m: m[1] + json.dumps(value), text)
-        if n != 1:
-            raise ConvertError(f"{TEMPLATE}/config.toml has no setting {key!r}")
-    with open(config, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(text)
-    with open(os.path.join(TEMPLATE, "codemod.toml"), encoding="utf-8") as fh:
-        toml = fh.read()
-    for key, value in {
-        "id": mod_id,
-        "name": name,
-        "license": "LicenseRef-personal-use",
-        "description": f"{NOTICE} Made from {source}.",
-        "function-prefix": prefix,
-    }.items():
-        toml, n = re.subn(rf"(?m)^{key} = .*$", lambda _: f"{key} = {json.dumps(value)}", toml)
-        if n != 1:
-            raise ConvertError(f"{TEMPLATE}/codemod.toml has no single {key!r} line")
-    toml = toml.replace('"colours.luau", ', "")  # those are the Dustrunner's own
-    with open(toml_path, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(toml)
-    model = os.path.join(folder, "assets", "car.glb")
-    glb.write(model, parts, materials)
-    glb.write_measurements(os.path.join(folder, "car.luau"), mod_id, prefix, name, "assets/car.glb", parts, None, track=track)
-    return model
 
 
 def read_materials(game: Game, shapes: list[Shape], most: int) -> tuple[list[glb.Material], list[str]]:

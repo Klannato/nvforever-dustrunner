@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import struct
 import sys
 from dataclasses import dataclass, field
@@ -220,6 +221,10 @@ def write(path: str, parts: dict[str, Part], materials: list[Material]) -> None:
 def _read(path: str) -> tuple[dict, bytes]:
     with open(path, "rb") as fh:
         data = fh.read()
+    if path.endswith(".gltf"):
+        doc = json.loads(data)
+        with open(os.path.join(os.path.dirname(path), doc["buffers"][0]["uri"]), "rb") as fh:
+            return doc, fh.read()
     if data[:4] != b"glTF" or len(data) < 28:
         raise ModelError(f"{path} is not a .glb file")
     size = struct.unpack_from("<I", data, 12)[0]
@@ -284,12 +289,17 @@ def check(path: str) -> tuple[list[str], list[str]]:
     if extensions:
         errors.append(f"needs {', '.join(extensions)}, which the engine does not read (export without compression)")
     for i, image in enumerate(doc.get("images", [])):
-        if "bufferView" not in image:
+        if "bufferView" in image:
+            at = doc["bufferViews"][image["bufferView"]].get("byteOffset", 0)
+            head = blob[at : at + 24]
+        elif path.endswith(".gltf"):
+            with open(os.path.join(os.path.dirname(path), image["uri"]), "rb") as fh:
+                head = fh.read(24)
+        else:
             errors.append(f"image {i} is outside the file; export with images embedded")
             continue
-        at = doc["bufferViews"][image["bufferView"]].get("byteOffset", 0)
-        if blob[at : at + 4] == b"\x89PNG":
-            w, h = struct.unpack_from(">II", blob, at + 16)
+        if head[:4] == b"\x89PNG":
+            w, h = struct.unpack_from(">II", head, 16)
             if max(w, h) > MAX_TEXTURE_SIZE:
                 errors.append(f"image {i} is {w}x{h}; the engine takes {MAX_TEXTURE_SIZE}")
 

@@ -5,7 +5,7 @@ CAR = {
     id = "dustrunner", -- as in codemod.toml, like the prefix
     prefix = "Dust_",
     name = "Dustrunner",
-    asset = "assets/dustrunner.glb",
+    asset = "assets/rust_none_worn.gltf",
     wheels = {
         { name = "wheel_fl", x = -58.00, y = 86.00, z = 27.00, radius = 27.00 },
         { name = "wheel_fr", x = 58.00, y = 86.00, z = 27.00, radius = 27.00 },

@@ -13,6 +13,7 @@ local vec, dot, length = vector.create, vector.dot, vector.magnitude
 local clamp = math.clamp
 local REACH = 170 -- how close to its body you must stand to use the car
 local LIFT = Physics.LIFT
+local CRAWL = 10 * 0.44704 * 70 -- how fast it goes with too much in the trunk
 local MPH, KMH = 0.44704 * 70, 70 / 3.6 -- game units a second
 
 local settings = {}
@@ -113,24 +114,45 @@ local function player_view()
 end
 
 -- --- the car's life ----------------------------------------------------------------
--- Another model than the Dustrunner has no colours.luau and comes as it is.
-local colours = COLOURS or { { key = "", name = "", asset = CAR.asset } }
+-- A look is a colour, a pattern and a wear from colours.luau, as one number: the colour's place there,
+-- 100 for each pattern after the first and 10000 for each wear after the first. The first four colours are
+-- those of older versions, whose saves so still mean the same. A model without paint has one look.
+local paint = PAINT
+local defined = {}
 
---- The engine's name for the car in a colour. The first keeps the plain name, for older saves.
-local function kind_of(colour: number): string
-    return if colour > 1 then "car_" .. colours[colour].key else "car"
+--- The keys of a look, or nil if there is no such look.
+local function keys_of(look: number): { string }?
+    if not paint then
+        return if look == 1 then {} else nil
+    end
+    local colour, pattern, wear = paint.colours[look % 100], paint.patterns[look // 100 % 100 + 1], paint.wears[look // 10000 + 1]
+    return if look % 1 == 0 and colour and pattern and wear then { colour.key, pattern.key, wear.key } else nil
 end
 
-local function define_as(colour)
+local function asset_of(look: number): string
+    return if paint then "assets/" .. table.concat(keys_of(look), "_") .. ".gltf" else CAR.asset
+end
+
+--- The engine's name for the car in a look. Those of older versions keep the names their saves know.
+local function kind_of(look: number): string
+    return if look == 1 then "car" else "car_" .. (if look < 100 then keys_of(look)[1] else table.concat(keys_of(look), "_"))
+end
+
+--- Tells the engine of a look, the first time it is wanted.
+local function define(look: number)
+    if defined[look] then
+        return
+    end
+    defined[look] = true
     local seat = CAR.seat or { x = -19, y = -8, z = 40 }
     -- The engine keeps a box of 96 by 180 around every car, which does not turn with it. A spot
     -- that touches it counts as blocked, and with both doors blocked the player lands on the
     -- roof; 140 is clear of the box whichever way the car faces.
     local doors = math.max(-CAR.hull_min.x + 36, CAR.hull_max.x + 36, 140)
     local ok, problem = vehicles.define_vehicle({
-        vehicle_key = kind_of(colour),
+        vehicle_key = kind_of(look),
         name = CAR.name,
-        asset = colours[colour].asset,
+        asset = asset_of(look),
         drive_kind = "wheeled",
         mass = Physics.MASS,
         half_extents = { x = 2, y = 2, z = 2 },
@@ -148,17 +170,11 @@ local function define_as(colour)
                 exit_offset = { x = -doors, y = seat.y, z = 10 - origin_height },
             },
         },
-        trunk_capacity = 300,
+        trunk_capacity = 300, -- only for what an old save has in it
         tuning = { linear_drag = 0, angular_drag = 0 },
     })
     if not ok then
         log.error(CAR.id .. ": the engine refused the car: " .. tostring(problem and problem.message))
-    end
-end
-
-local function define()
-    for colour in colours do
-        define_as(colour)
     end
 end
 
@@ -168,7 +184,7 @@ local function remember()
         return
     end
     local p, q = car.home, car.home_turn
-    local numbers = { p.x, p.y, p.z, q.x, q.y, q.z, q.w, car.world, if seated then 1 else 0, if car.trunk_used then 1 else 0, car.colour }
+    local numbers = { p.x, p.y, p.z, q.x, q.y, q.z, q.w, car.world, if seated then 1 else 0, if car.old_trunk then 1 else 0, car.colour }
     for i, n in ipairs(numbers) do
         numbers[i] = string.format("%.5f", n)
     end
@@ -189,7 +205,8 @@ local function draw_at(state, pose)
 end
 
 local function put(pos, turn, world, colour): boolean
-    colour = if colour and colours[colour] then colour else 1
+    colour = if colour and keys_of(colour) then colour else 1
+    define(colour)
     local handle, problem = vehicles.spawn_vehicle(kind_of(colour), table_of(pos), turn)
     if not handle then
         log.error(CAR.id .. ": the engine would not make the car: " .. tostring(problem and problem.message))
@@ -321,14 +338,17 @@ local function call_car(indoors): boolean
     end
     if car and clock > asked_again then
         asked_again = clock + 8
-        local emptied = if car.trunk_used then " What is in its trunk will be lost." else ""
+        if car.old_trunk then
+            tell("Empty the " .. CAR.name .. "'s trunk first: bringing it here now loses what is in it. Press again to go ahead.")
+            return false
+        end
         if car.world == world then
             local way = car.home - player.feet
             local point = COMPASS[math.floor(math.deg(math.atan2(way.x, way.y)) / 45 + 0.5) % 8 + 1]
             local metres = math.floor(length(vec(way.x, way.y, 0)) / 70 + 0.5)
-            tell(string.format("The %s is %d m to the %s. Press again to bring it here.%s", CAR.name, metres, point, emptied))
+            tell(string.format("The %s is %d m to the %s. Press again to bring it here.", CAR.name, metres, point))
         else
-            tell(string.format("The %s is parked in another part of the world. Press again to bring it here.%s", CAR.name, emptied))
+            tell(string.format("The %s is parked in another part of the world. Press again to bring it here.", CAR.name))
         end
         return false
     end
@@ -337,12 +357,63 @@ local function call_car(indoors): boolean
     return true
 end
 
+-- --- the trunk ---------------------------------------------------------------------------
+-- All vehicles have one trunk between them: TRUNK, an empty metal box of the game's own, in a room that
+-- no door leads to and that nothing else uses. It is part of your save like any other box, so whatever is in
+-- it keeps its condition and its weapon mods, and no vehicle has to be there for it to be kept.
+--
+-- A code mod can neither weigh a box nor rename it. The HUD mod does both, asked through another
+-- global that nothing uses: Loop.gek describes it.
+local TRUNK = forms.resolve("FalloutNV.esm", 0x0FD6E6)
+local BOX_SIGNAL = forms.resolve("FalloutNV.esm", 0x038AF0) -- CG03TestValue
+local trunk = { station = 0, checked = 0, asked = false, opening = 0, open = false, weight = 0, heavy = false }
+
+--- The most it should hold, in pounds, or 0: only in the game's Hardcore mode, and only if one is set.
+local function trunk_limit(): number
+    local limit = if trunk.station > 0 then trunk.station else settings.trunk_limit
+    return if limit > 0 and script.call("IsHardcore") == 1 then limit else 0
+end
+
+--- Over the limit the vehicle only crawls, as you do when you carry too much.
+local function mind_trunk()
+    if trunk.opening > 0 then
+        trunk.opening -= 1
+        if trunk.opening == 0 then
+            script.call("Activate", TRUNK, { { form = PLAYER }, 1 })
+            trunk.open = true -- the clock stands still until its menu closes
+        end
+        return
+    end
+    if trunk.asked then
+        local weight = globals.get(BOX_SIGNAL)
+        if weight >= 0 then
+            local limit = trunk_limit()
+            local heavy = limit > 0 and weight > limit
+            if heavy and (trunk.open or not trunk.heavy) then
+                tell(string.format("The trunk is too heavy: %.0f of %.0f lbs. The %s can only crawl.", weight, limit, CAR.name))
+            elseif limit > 0 and trunk.open then
+                tell(string.format("Trunk: %.0f of %.0f lbs.", weight, limit))
+            end
+            trunk.asked, trunk.open, trunk.weight, trunk.heavy = false, false, weight, heavy
+        end
+    elseif trunk.open or clock > trunk.checked then
+        trunk.checked = clock + 2 -- another vehicle may have filled it, or Hardcore been turned on
+        if trunk.open or trunk_limit() > 0 then
+            trunk.asked = true
+            globals.set(BOX_SIGNAL, -3)
+        else
+            trunk.heavy = false
+        end
+    end
+end
+
 -- --- vehicle stations --------------------------------------------------------------------
 -- Another code mod can have the car built on a spot of its choosing. It calls, with numbers in text:
---   colours   ""                      -> "Rust|Olive Drab|..."
---   state     ""                      -> "<colour, or 0 without a car> <1 if its trunk was used> <1 if driving>"
+--   colours, patterns, wears ""       -> "Rust|Olive Drab|...", or "" from a car without paint
+--   state     ""                      -> "<look, or 0 without a car> <always 0> <1 if driving>"
+--   trunk_limit "<pounds>"            -> "ok"; more than 0 comes before the car's own setting
 --   menu      "1" or "0"             -> "ok"; between the two the car leaves the buttons and the screen alone
---   build     "x y z heading colour"  -> "ok", or "blocked", "driving", "busy" or "indoors"
+--   build     "x y z heading look"    -> "ok", or "blocked", "driving", "busy" or "indoors"
 --   remove    ""                      -> "ok", or "driving"; takes the car away, for when another is built instead
 -- Once one has asked for the colours, the call key no longer works, unless call_anywhere is on.
 local station = false
@@ -381,7 +452,7 @@ local function start_build(x, y, z, heading, colour): string
     local pos, rot = Physics.rest_pose(ground, up, ahead)
     build = { pos = pos, rot = rot, ground = ground, world = world, colour = colour, left = BUILD_TIME }
     build.ghost = vfx.spawn_mesh_instance({
-        asset = colours[colour].asset, tint = { r = 0.02, g = 0.22, b = 0.9 },
+        asset = asset_of(colour), tint = { r = 0.02, g = 0.22, b = 0.9 },
         transform = { translation = table_of(ground), rotation = rot, scale = 0.05 },
     })
     build.sparks = vfx.spawn_particle_emitter({
@@ -419,15 +490,18 @@ local function go_on_building(dt)
 end
 
 local function answer_station(_caller, name, payload)
-    if name == "colours" then
+    if name == "colours" or name == "patterns" or name == "wears" then
         station = true
         local names = {}
-        for i, c in colours do
-            names[i] = c.name
+        for i, item in if paint then paint[name] else {} do
+            names[i] = item.name
         end
         return table.concat(names, "|")
     elseif name == "state" then
-        return string.format("%d %d %d", if car then car.colour else 0, if car and car.trunk_used then 1 else 0, if seated then 1 else 0)
+        return string.format("%d 0 %d", if car then car.colour else 0, if seated then 1 else 0)
+    elseif name == "trunk_limit" then
+        trunk.station = tonumber(payload) or 0
+        return "ok"
     elseif name == "menu" then
         menu_open = payload == "1"
         return "ok"
@@ -436,7 +510,7 @@ local function answer_station(_caller, name, payload)
         for word in string.gmatch(tostring(payload), "%S+") do
             table.insert(n, tonumber(word))
         end
-        if #n ~= 5 or not colours[n[5]] then
+        if #n ~= 5 or not keys_of(n[5]) then
             return "bad request"
         end
         return start_build(n[1], n[2], n[3], n[4], n[5])
@@ -584,9 +658,17 @@ local function open_trunk(): boolean
     if not car or not (seated or near()) or math.abs(car.speed or 0) > 60 then
         return false
     end
-    car.trunk_used = true
-    remember()
-    return vehicles.open_vehicle_trunk(car.handle) == true
+    if car.old_trunk then -- it was filled while every vehicle still had its own
+        car.old_trunk = false
+        remember()
+        tell("This is the old trunk, open for the last time. Take everything out: all vehicles share a new one.")
+        return vehicles.open_vehicle_trunk(car.handle) == true
+    end
+    if trunk.opening == 0 then
+        globals.set(BOX_SIGNAL, -1)
+        trunk.asked, trunk.opening = false, 3 -- the frames it takes the HUD mod to put a name on it
+    end
+    return true
 end
 
 -- --- every frame ----------------------------------------------------------------------
@@ -599,7 +681,7 @@ local function mind_boost(dt)
     local held = seated and (stick or input.is_pressed(CAR.id .. ".boost") or clock < b.try) or false
     if held and not b.held then
         b.began, b.stick = clock, stick
-        b.on = not b.on and b.left >= BOOST_LEAST
+        b.on = not b.on and b.left >= BOOST_LEAST and not trunk.heavy
     elseif b.held and not held and not (b.stick and clock - b.began < 0.3) then
         b.on = false
     end
@@ -661,13 +743,10 @@ local function rescue(why)
     car.mode, car.anchor, car.anchor_turn, car.upset = "fly", car.good or car.home, car.good_turn or car.home_turn, 0
 end
 
---- Make the car anew where it should be. It loses what is in its trunk.
+--- Make the car anew where it should be.
 local function replace()
     local pos, turn, world, board, lights, colour = car.anchor, car.anchor_turn, car.world, seated, car.lights, car.colour
     log.info(CAR.id .. ": stuck below the ground; put back")
-    if car.trunk_used then
-        tell("The " .. CAR.name .. " got stuck and had to be replaced. What was in its trunk is lost.")
-    end
     if seated then
         vehicles.dismount_actor(car.handle, PLAYER)
         set_seated(false)
@@ -687,6 +766,9 @@ local function drive_step(span)
         car.controls.limit = if car.lag > Physics.LAG
             then math.max(0.9 * Physics.keeps_up(car.body.v, car.frame), length(car.body.v) * (1 - span * (car.lag - Physics.LAG) / 200))
             else nil
+        if trunk.heavy then
+            car.controls.limit = math.min(car.controls.limit or CRAWL, CRAWL)
+        end
         local out = Physics.drive(car.body, car.controls, span)
         pos = Physics.origin(car.body)
         car.speed, car.on, car.slip, car.upright = out.speed, out.on, out.slip, out.upright
@@ -755,9 +837,9 @@ local function mind_body(state, dt)
     change, car.lag = Physics.follow(car.follow, state, Physics.origin(car.body), car.body.q, steps)
     Physics.apply(car.handle, change)
     -- It drops during a loading screen, and the ground that comes back above it is solid
-    -- from below. With things in the trunk and nobody on board, leave that to the player.
+    -- from below. With things still in an old trunk and nobody on board, leave that to the player.
     car.astray = if car.lag > 1200 and not car.away then car.astray + steps * Physics.STEP else 0
-    if car.astray > 1.5 and (seated or not car.trunk_used) then
+    if car.astray > 1.5 and (seated or not car.old_trunk) then
         car.anchor, car.anchor_turn = Physics.origin(car.body), car.body.q
         replace()
         return true
@@ -824,6 +906,7 @@ local function tick(dt)
     car.waited, state.dt = 0, dt
     mind_worlds()
     mind_boost(dt)
+    mind_trunk()
     if not car.shown and not car.away then
         if length(car.anchor - vec(state.pos.x, state.pos.y, state.pos.z)) < 4 then
             show_model(true)
@@ -1187,11 +1270,13 @@ local function load_car()
         engine_sound, boost_sound = nil, nil
     end
     boost.on, boost.held, boost.try = false, false, 0
+    trunk.heavy, trunk.open, trunk.asked, trunk.opening, trunk.checked = false, false, false, 0, 0
     hud_bar(nil)
     for name in hud do
         hud_text(name, nil)
     end
-    define()
+    defined = {}
+    define(1)
     local saved = storage.get("car")
     if not saved then
         return
@@ -1204,7 +1289,7 @@ local function load_car()
         return
     end
     if put(vec(n[1], n[2], n[3]), { x = n[4], y = n[5], z = n[6], w = n[7] }, n[8], n[11]) then
-        car.trunk_used = n[10] == 1
+        car.old_trunk = n[10] == 1
         car.board = n[9] == 1
     end
 end
@@ -1225,6 +1310,7 @@ function on_init()
         power = config.get_float("power") or 1,
         grip = config.get_float("grip") or 1,
         camera = config.get_float("camera_distance") or 330,
+        trunk_limit = config.get_float("trunk_limit") or 0,
         metric = config.get_bool("metric") or false,
         call_anywhere = config.get_bool("call_anywhere") or false,
         keys = {
@@ -1243,7 +1329,7 @@ function on_init()
             == "pady padx paddpadleft pada padrt padlt padl3"
     Physics.setup(CAR, settings)
     origin_height = Physics.com_height() + LIFT
-    define()
+    define(1)
     events.subscribe("tick")
     events.subscribe("game-loaded")
     events_v02.subscribe("movement-tick")
@@ -1260,7 +1346,7 @@ function on_init()
             settings.pad[name] = nil
         end
     end
-    for _, name in { "colours", "state", "menu", "build", "remove" } do
+    for _, name in { "colours", "patterns", "wears", "state", "menu", "build", "remove", "trunk_limit" } do
         mod_interop.export_function(name)
     end
     mod_interop.on_interop_call(answer_station)
@@ -1269,6 +1355,14 @@ function on_init()
         return enter(true)
     end)
     register("Exit", {}, leave)
+    register("Paint", { "look" }, function(look) -- another look on the car that is out, for tests
+        if not car or seated or not look or not keys_of(look) then
+            return false
+        end
+        local pos, turn, world = car.home, car.home_turn, car.world
+        remove()
+        return put(pos, turn, world, look)
+    end)
     register("Trunk", {}, open_trunk)
     register("Lights", {}, function()
         car.lights = not car.lights
@@ -1310,6 +1404,7 @@ function on_init()
             car.mode, if seated then 1 else 0, math.floor(car.lag), math.floor(boost.left * 100 + 0.5), math.floor(car.travelled / 70), math.floor((car.speed or 0) / KMH + 0.5),
             math.floor(car.top / KMH + 0.5), car.on or 0, car.upright or 0, car.clearance, car.highest, car.knocks, p.x, p.y, p.z
         ))
+        log.info(string.format("%s: trunk %.0f lbs, limit %.0f, heavy %s", CAR.id, trunk.weight, trunk_limit(), tostring(trunk.heavy)))
         log.info(CAR.id .. ": touching " .. Physics.touching())
         car.travelled, car.top, car.highest, car.knocks = 0, 0, 0, 0
         return true

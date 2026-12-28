@@ -26,6 +26,13 @@ min = 180.0
 max = 700.0
 description = "How far the chase camera sits behind the car, in game units."
 
+[trunk_limit]
+type = "float"
+default = 0.0
+min = 0.0
+max = 2000.0
+description = "In Hardcore mode: how many pounds the trunk holds before the vehicle can only crawl. 0 is no limit. Needs the HUD mod. A limit set in a vehicle station mod, such as Catch-A-Ride, comes first."
+
 [metric]
 type = "bool"
 default = false
