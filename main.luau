@@ -35,6 +35,9 @@ local SIGNAL = forms.resolve("FalloutNV.esm", 0xA080C) -- PortableTurretDamage
 local hud_answered = -10 -- when it last did
 local hud_wait = 0 -- for how long there has been something to draw and no answer
 local aiming = false
+-- The boost: BOOST_TIME seconds of it, back in BOOST_REFILL.
+local BOOST_TIME, BOOST_REFILL, BOOST_LEAST = 3, 8, 0.15
+local boost = { left = 1, on = false, held = false, began = 0, try = 0 }
 local usual = true -- the buttons are the usual ones, which are all that the HUD mod can name
 
 local function tell(text)
@@ -50,7 +53,11 @@ end
 
 --- What to press, in words, on whichever the player is using.
 local function press_for(name: string): string
-    return if on_pad and settings.pad[name] then button(settings.pad[name]) else settings.keys[name]
+    if on_pad and settings.pad[name] then
+        return button(settings.pad[name])
+    end
+    local key = settings.keys[name]
+    return if string.match(string.lower(key), "^[lr]shift$") then "Shift" else key
 end
 
 --- "Y) Drive   X) Trunk", as the game writes its own.
@@ -189,9 +196,10 @@ local function put(pos, turn, world, colour): boolean
     end
     car = {
         handle = handle, mode = "loose", world = world, colour = colour, home = pos, home_turn = turn, still = 0, upset = 0,
-        carry = 0, last = nil, waited = 0, dust = {}, controls = { throttle = 0, steer = 0, brake = 1, handbrake = true },
-        travelled = 0, clearance = 0, highest = 0, top = 0, knocks = 0, glide = {}, astray = 0,
+        follow = {}, last = nil, waited = 0, dust = {}, controls = { throttle = 0, steer = 0, brake = 1, handbrake = true },
+        travelled = 0, clearance = 0, highest = 0, top = 0, knocks = 0, astray = 0, lag = 0, body = Physics.stand(pos, turn),
     }
+    boost.left, boost.on = 1, false
     show_model(true)
     remember()
     log.info(string.format("%s: parked at %.0f %.0f %.0f", CAR.id, pos.x, pos.y, pos.z))
@@ -204,6 +212,7 @@ local function drop_effects()
             car.dust[i] = release(emitter)
         end
         car.lamp = release(car.lamp)
+        car.glow = release(car.glow)
     end
 end
 
@@ -454,6 +463,32 @@ local function hud_text(name, text, spec)
     end
 end
 
+--- What is left of the boost, from 0 to 1; nil takes the bar away.
+local function hud_bar(value)
+    local shown = hud.boost
+    if value == nil then
+        if shown then
+            release(shown.handle)
+            hud.boost = nil
+        end
+        return
+    end
+    value = math.floor(value * 40 + 0.5) / 40
+    if shown and shown.value == value then
+        return
+    end
+    local spec = {
+        x = 0.86, y = 0.815, w = 0.08, h = 0.008, value = value, z_order = 12,
+        fill = { r = 1, g = 0.76, b = 0.3, a = 1 }, bg = { r = 0, g = 0, b = 0, a = 0.5 },
+    }
+    if shown then
+        hud_overlay.update_bar(shown.handle, spec)
+        shown.value = value
+    else
+        hud.boost = { handle = hud_overlay.draw_bar(spec), value = value }
+    end
+end
+
 --- Where to start a line of text to centre it (0.10.1 draws every `align` from the left).
 local function middle(text): number
     return 0.5 - 0.004 * #(text or "")
@@ -472,8 +507,8 @@ local function near(): boolean
     return length(vec(x - clamp(x, lo.x, hi.x), y - clamp(y, lo.y, hi.y), 0)) < REACH and math.abs(z) < 150
 end
 
-local engine_sound = nil
-local view = { yaw = 0, pitch = 0, turned = 0, distance = 0, room = 1 }
+local engine_sound, boost_sound = nil, nil
+local view = { yaw = 0, pitch = 0, turned = 0, distance = 0, room = 1, boost = 0 }
 
 local function set_seated(now)
     seated = now
@@ -486,7 +521,11 @@ local function set_seated(now)
         Driver.sit(car.handle, 1)
         engine_sound = audio.attach_sound_to_ref({ asset = "assets/audio/engine.wav" }, PLAYER, 0.4, 0.7, 200, 3000, true)
     else
-        demo = nil
+        demo, boost.on, boost.try = nil, false, 0
+        if boost_sound then
+            audio.stop_sound_fade(boost_sound, 200)
+            boost_sound = nil
+        end
         Driver.leave()
         car.controls.brake, car.controls.handbrake = 1, true
         camera.clear_layer("drive")
@@ -497,6 +536,7 @@ local function set_seated(now)
         for _, name in { "speed", "hint" } do
             hud_text(name, nil)
         end
+        hud_bar(nil)
     end
     remember()
 end
@@ -537,6 +577,33 @@ local function open_trunk(): boolean
 end
 
 -- --- every frame ----------------------------------------------------------------------
+--- Hold the key for as long as the boost should last. Holding a stick in while steering with it
+--- is awkward, so there a quick click also starts it, and it lasts until it is used up, the car
+--- brakes or a second click.
+local function mind_boost(dt)
+    local b, c = boost, car.controls
+    local stick = input.is_pressed(CAR.id .. ".pad.boost") or false
+    local held = seated and (stick or input.is_pressed(CAR.id .. ".boost") or clock < b.try) or false
+    if held and not b.held then
+        b.began, b.stick = clock, stick
+        b.on = not b.on and b.left >= BOOST_LEAST
+    elseif b.held and not held and not (b.stick and clock - b.began < 0.3) then
+        b.on = false
+    end
+    b.held = held
+    if b.on and (b.left <= 0 or not seated or car.mode ~= "loose" or c.brake > 0 or c.handbrake) then
+        b.on = false
+    end
+    b.left = clamp(b.left + (if b.on then -dt / BOOST_TIME else dt / BOOST_REFILL), 0, 1)
+    if b.on and not boost_sound then
+        boost_sound = audio.attach_sound_to_ref({ asset = "assets/audio/boost.wav" }, PLAYER, 0.55, 1, 200, 4000, true)
+        car.shake = math.max(car.shake or 0, 0.25)
+    elseif boost_sound and not b.on then
+        audio.stop_sound_fade(boost_sound, 250)
+        boost_sound = nil
+    end
+end
+
 local function read_controls(state)
     local c = car.controls
     if demo then
@@ -598,12 +665,17 @@ local function replace()
     end
 end
 
-local function drive_step(state, steps)
-    local pos = vec(state.pos.x, state.pos.y, state.pos.z)
-    local span = steps * Physics.STEP
+local function drive_step(span)
+    local pos = Physics.origin(car.body)
     if car.mode == "loose" then
-        local out = Physics.drive(state, car.controls, steps)
-        Physics.apply(car.handle, out)
+        -- On a slow computer the engine's body cannot keep up with a fast car, and the player is
+        -- where that is.
+        car.frame = (car.frame or span) + (span - (car.frame or span)) * 0.1
+        car.controls.limit = if car.lag > Physics.LAG
+            then math.max(0.9 * Physics.keeps_up(car.body.v, car.frame), length(car.body.v) * (1 - span * (car.lag - Physics.LAG) / 200))
+            else nil
+        local out = Physics.drive(car.body, car.controls, span)
+        pos = Physics.origin(car.body)
         car.speed, car.on, car.slip, car.upright = out.speed, out.on, out.slip, out.upright
         car.top = math.max(car.top, math.abs(out.speed))
         if out.knock > 170 then
@@ -622,38 +694,35 @@ local function drive_step(state, steps)
         end
         car.still += span
         if out.on >= 3 and out.upright > 0.6 then
-            car.good, car.good_turn, car.upset = pos, state.rot, 0
+            car.good, car.good_turn, car.upset = pos, car.body.q, 0
             if car.still > 0.8 and not seated then
-                car.mode, car.anchor, car.anchor_turn = "parked", pos, state.rot
-                car.home, car.home_turn = pos, state.rot
+                car.mode, car.anchor, car.anchor_turn = "parked", pos, car.body.q
+                car.home, car.home_turn = pos, car.body.q
                 remember()
             end
         else
             car.upset += span
             if car.upset > 2.5 and car.still > 1 then
                 -- On its side or roof: lift it, turn it over and let it down.
-                local _, ahead = Physics.axes(state.rot)
+                local _, ahead = Physics.axes(car.body.q)
                 if math.abs(ahead.z) > 0.9 then
                     ahead = vec(1, 0, 0)
                 end
                 car.mode, car.upset = "righting", 0
-                car.anchor, car.anchor_turn = Physics.rest_pose(car.centre - vec(0, 0, 10), vec(0, 0, 1), ahead)
+                car.anchor, car.anchor_turn = Physics.rest_pose(car.body.x - vec(0, 0, 10), vec(0, 0, 1), ahead)
                 log.info(CAR.id .. ": righting itself")
             elseif car.upset > 9 then
                 rescue("in the air for too long")
             end
         end
     else
-        Physics.apply(car.handle, Physics.hold(state, car.anchor, car.anchor_turn, steps))
-        car.speed, car.on, car.slip, car.upright = 0, 4, 0, 1
-        local off = length(car.anchor - pos)
-        -- It drops during a loading screen, and the ground that comes back above it is solid
-        -- from below. With things in the trunk and nobody on board, leave that to the player.
-        car.astray = if off > 150 and not car.away then car.astray + span else 0
-        if car.astray > 1.5 and (seated or not car.trunk_used) then
-            replace()
-            return
+        local off = 0
+        if car.mode == "parked" then
+            car.body = Physics.stand(car.anchor, car.anchor_turn)
+        else
+            off = Physics.carry(car.body, car.anchor, car.anchor_turn, span)
         end
+        car.speed, car.on, car.slip, car.upright = 0, 4, 0, 1
         if car.mode ~= "parked" then
             car.upset += span
             if (off < 4 and car.upset > 0.7) or car.upset > 6 then
@@ -661,6 +730,26 @@ local function drive_step(state, steps)
             end
         end
     end
+end
+
+--- Pull the engine's body after the car. Returns whether the car had to be made anew.
+local function mind_body(state, dt)
+    local steps = Physics.count_steps(car.follow, state, dt)
+    if not steps then
+        return false
+    end
+    local change
+    change, car.lag = Physics.follow(car.follow, state, Physics.origin(car.body), car.body.q, steps)
+    Physics.apply(car.handle, change)
+    -- It drops during a loading screen, and the ground that comes back above it is solid
+    -- from below. With things in the trunk and nobody on board, leave that to the player.
+    car.astray = if car.lag > 1200 and not car.away then car.astray + steps * Physics.STEP else 0
+    if car.astray > 1.5 and (seated or not car.trunk_used) then
+        car.anchor, car.anchor_turn = Physics.origin(car.body), car.body.q
+        replace()
+        return true
+    end
+    return false
 end
 
 --- The car stays in its own world: elsewhere it waits, unseen, high above its place.
@@ -692,7 +781,6 @@ end
 
 local function tick(dt)
     clock += dt
-    local loaded = stalled > 5
     stalled = 0
     if deaf then
         deaf = false
@@ -722,41 +810,32 @@ local function tick(dt)
     end
     car.waited, state.dt = 0, dt
     mind_worlds()
-    -- The engine lets things fall while a loading screen is up, and does not ask the mod.
-    if loaded and car.mode == "loose" and not car.away and car.last and length(vec(state.pos.x - car.last.x, state.pos.y - car.last.y, state.pos.z - car.last.z)) > 100 then
-        rescue("the car fell during a loading screen")
-    end
+    mind_boost(dt)
     if not car.shown and not car.away then
         if length(car.anchor - vec(state.pos.x, state.pos.y, state.pos.z)) < 4 then
             show_model(true)
         end
     end
 
-    -- The engine moves things in whole steps of 1/60 s, so some frames have none and slow
-    -- ones have several. Push once for each batch of steps.
-    car.carry += dt
-    local last, now = car.last, state.pos
-    local moved = not last or last.x ~= now.x or last.y ~= now.y or last.z ~= now.z
-    if moved or car.carry >= Physics.STEP then
-        local steps = clamp(math.floor(car.carry / Physics.STEP + 0.5), 1, 8)
-        car.carry = clamp(car.carry - steps * Physics.STEP, -Physics.STEP, Physics.STEP)
-        if last then
-            car.travelled += length(vec(now.x - last.x, now.y - last.y, 0))
+    if seated then
+        read_controls(state)
+        local c = car.controls
+        c.boost = boost.on and c.brake == 0 and not c.handbrake
+        if c.boost then
+            c.throttle = 1
         end
-        car.last = now
-        local _, _, up = Physics.axes(state.rot)
-        car.centre = vec(now.x, now.y, now.z) - up * LIFT
-        if seated then
-            read_controls(state)
-            car.home, car.home_turn = vec(now.x, now.y, now.z), state.rot
-        elseif car.mode == "loose" then
-            car.home, car.home_turn = vec(now.x, now.y, now.z), state.rot
-        end
-        local this = car
-        drive_step(state, steps)
-        if car ~= this then
-            return
-        end
+    end
+    drive_step(dt)
+    local now = Physics.origin(car.body)
+    if car.last then
+        car.travelled += length(vec(now.x - car.last.x, now.y - car.last.y, 0))
+    end
+    car.last, car.centre = now, car.body.x
+    if car.mode == "loose" then
+        car.home, car.home_turn = now, car.body.q
+    end
+    if mind_body(state, dt) then
+        return
     end
 
     -- How high it is over the ground, and how much room the camera has.
@@ -795,8 +874,39 @@ end
 
 local AXLE, DOWN = vec(1, 0, 0), vec(0, 0, 1)
 
+--- `v` turned about an axis.
+local function about(v, axis, angle)
+    local s, c = math.sin(angle), math.cos(angle)
+    return v * c + vector.cross(axis, v) * s + axis * (dot(axis, v) * (1 - c))
+end
+
+--- A motorcycle's: the front wheel goes round the steering head with the fork.
+local function pose_two_wheels(angle)
+    local all, axis = Physics.wheels(), CAR.steering_axis
+    axis = vec(axis.x, axis.y, axis.z)
+    local fork = spin(axis, -angle)
+    vehicles.set_part_transform(car.handle, "steering_wheel", nil, fork)
+    for i = 1, 3, 2 do
+        local at, front = CAR.wheels[i], i == 1
+        local turn = spin(AXLE, -(all[i].spin + all[i + 1].spin) / 2)
+        local move = vec(0, 0, clamp((all[i].height + all[i + 1].height) / 2, -5, 7))
+        if front then
+            local hub = vec(0, at.y - CAR.steering.y, at.z - CAR.steering.z)
+            move += about(hub, axis, -angle) - hub
+            turn = times(fork, turn)
+        end
+        vehicles.set_part_transform(car.handle, at.name, table_of(move), turn)
+    end
+    car.stand = (car.stand or 0) + clamp((if seated then 1.4 else 0) - (car.stand or 0), -0.08, 0.08)
+    vehicles.set_part_transform(car.handle, "stand", nil, spin(AXLE, -car.stand))
+end
+
 local function pose_parts()
     local angle = car.controls.angle or 0
+    if CAR.two_wheels then
+        pose_two_wheels(angle)
+        return
+    end
     for i, wheel in ipairs(Physics.wheels()) do
         local turn = spin(AXLE, -wheel.spin)
         if wheel.front then
@@ -835,12 +945,13 @@ local function follow(centre, ahead, dt)
     view.target = centre + vec(0, 0, 55)
     view.back = vec(-math.sin(view.yaw) * flat, -math.cos(view.yaw) * flat, math.sin(pitch) * distance)
     car.shake = (car.shake or 0) * math.exp(-dt * 6)
+    view.boost += ((if boost.on then 1 else 0) - view.boost) * (1 - math.exp(-dt * 5))
     camera.set_layer_with_body(
         { name = "drive", priority = 50, weight = 1, mode = "override" },
         {
             override_pos = table_of(view.target + view.back * view.room),
             look_at = table_of(view.target + vec(math.sin(view.yaw), math.cos(view.yaw), 0) * 70),
-            fov_offset = 9 * clamp(math.abs(car.speed or 0) / settings.top_speed, 0, 1),
+            fov_offset = 9 * clamp(math.abs(car.speed or 0) / settings.top_speed, 0, 1) + 9 * view.boost,
             trauma_shake = if car.shake > 0.03 then car.shake else nil,
         },
         "hide-all"
@@ -870,6 +981,40 @@ local function raise_dust(centre, right, ahead, up)
     car.dusty = rate
 end
 
+--- Fire from the exhausts while the boost is on. The model has a flame in each, too small to see
+--- until it is blown up a hundred times.
+local function burn(centre, right, ahead, up)
+    if not CAR.exhausts then
+        return
+    end
+    if boost.on or car.burning then
+        for i in CAR.exhausts do
+            local flicker = 1 + 0.12 * math.sin(clock * 61 + i) + 0.1 * math.sin(clock * 97 + 2 * i)
+            local size = if boost.on then 100 else 1
+            local wide = size * (1 + 0.1 * math.sin(clock * 83 + i))
+            vehicles.set_part_transform(car.handle, "flame_" .. i, nil, nil, { x = wide, y = wide, z = size * flicker * (0.4 + 0.9 * view.boost) })
+        end
+        car.burning = boost.on
+    end
+    if not boost.on then
+        car.glow = release(car.glow)
+        return
+    end
+    local middle = vec(0, 0, 0)
+    for _, at in CAR.exhausts do
+        middle += centre + right * at.x + ahead * at.y + up * (at.z - Physics.com_height())
+    end
+    local spec = {
+        kind = "point", anchor = { world = table_of(middle / #CAR.exhausts - ahead * 30) }, color = { r = 1, g = 0.6, b = 0.3 },
+        intensity = 1300 + 350 * math.sin(clock * 47), radius = 260,
+    }
+    if car.glow then
+        vfx.update_light(car.glow, spec)
+    else
+        car.glow = vfx.spawn_dynamic_light(spec)
+    end
+end
+
 local function shine(centre, ahead, up)
     if not car.lights then
         car.lamp = release(car.lamp)
@@ -895,7 +1040,7 @@ local function dashboard()
     local speed = math.floor(math.abs(car.speed or 0) / per + 0.5)
     lines.speed = string.format("%d %s", speed, unit)
     if clock < (car.hint_until or 0) then
-        local list = { { "drive", "Get Out" }, { "handbrake", "Handbrake" }, { "trunk", "Trunk" }, { "lights", "Lights" } }
+        local list = { { "drive", "Get Out" }, { "boost", "Boost" }, { "handbrake", "Handbrake" }, { "trunk", "Trunk" }, { "lights", "Lights" } }
         if on_pad and settings.pad.throttle and settings.pad.brake then
             table.insert(list, 1, { "throttle", "Go" })
             table.insert(list, 2, { "brake", "Brake" })
@@ -920,7 +1065,7 @@ local function draw_lines(dt)
     end
     local say = 1000000 + what * 1000 + (if on_pad then 10000 else 0) + (if settings.metric then 20000 else 0)
     if what > 1 then
-        say += math.min(999, tonumber(string.match(lines.speed, "%d+")) or 0)
+        say += math.min(999, tonumber(string.match(lines.speed, "%d+")) or 0) + 100000 * (1 + math.floor(boost.left * 20 + 0.5))
     end
     if answer < 0 or answer ~= say then
         globals.set(SIGNAL, if usual then say else 1000000)
@@ -931,6 +1076,7 @@ local function draw_lines(dt)
         return if own and lines[name] ~= "" then lines[name] else nil
     end
     hud_text("speed", mine("speed"), { x = 0.86, y = 0.76, font_size = 34, color = AMBER })
+    hud_bar(if mine("speed") then boost.left else nil)
     hud_text("hint", mine("hint"), { x = middle(lines.hint), y = 0.8, font_size = 18, color = AMBER })
     hud_text("prompt", mine("prompt"), { x = middle(lines.prompt), y = 0.72, font_size = 18, color = AMBER })
 end
@@ -963,18 +1109,26 @@ local function show(dt)
     end
     -- The engine has placed this frame's camera already, from what it was told a frame ago. So
     -- the car is drawn where it was then too, or it would shake in the picture at speed.
-    local pos, turn = Physics.glide(car.glide, state, dt)
+    local pos, turn = Physics.origin(car.body), car.body.q
     local now = { pos = pos, turn = turn }
+    if CAR.two_wheels then
+        local _, f, u = Physics.axes(turn)
+        car.up = Physics.lean(car.up, turn, car.speed or 0, car.body.w, seated, dt)
+        local ground = pos - u * (LIFT + Physics.com_height())
+        now.pos = ground + car.up * (LIFT + Physics.com_height() + 3 * math.sqrt(math.max(0, 1 - dot(car.up, u) ^ 2)))
+        now.turn = Physics.turn(vector.cross(f, car.up), f, car.up)
+    end
     local drawn = car.drawn or now
     car.drawn = now
     draw_at(state, drawn)
     local right, ahead, up = Physics.axes(drawn.turn)
     local centre = drawn.pos - up * LIFT
-    if car.mode ~= "parked" then
+    if car.mode ~= "parked" or (car.stand or 0) > 0 then
         pose_parts()
     end
     raise_dust(centre, right, ahead, up)
     shine(centre, ahead, up)
+    burn(centre, right, ahead, up)
     if seated then
         for _, name in HELD do
             input.consume_control(name)
@@ -984,7 +1138,7 @@ local function show(dt)
         end
         local _, next_ahead, next_up = Physics.axes(turn)
         follow(pos - next_up * LIFT, next_ahead, dt)
-        Driver.pose(clock, CAR, centre, right, ahead, up, car.controls.angle or 0)
+        Driver.pose(clock, CAR, centre, right, ahead, up, car.controls.angle or 0, math.abs(car.speed or 0) < 30)
         dashboard()
     end
     draw_lines(dt)
@@ -995,7 +1149,7 @@ local function show(dt)
             local throttle = math.abs(car.controls.throttle)
             local pitch = 0.62 + 0.55 * revs + (if revs > 0.02 then 0.45 * gear else 0) + 0.12 * throttle
             car.note = (car.note or pitch) + (pitch - (car.note or pitch)) * (1 - math.exp(-dt * 9))
-            audio.update_sound(engine_sound, 0.32 + 0.28 * throttle, car.note)
+            audio.update_sound(engine_sound, 0.32 + 0.28 * throttle, car.note + 0.15 * view.boost)
         end
     end
 end
@@ -1011,8 +1165,10 @@ local function load_car()
     if seated then
         seated = false
         camera.clear_layer("drive")
-        engine_sound = nil
+        engine_sound, boost_sound = nil, nil
     end
+    boost.on, boost.held, boost.try = false, false, 0
+    hud_bar(nil)
     for name in hud do
         hud_text(name, nil)
     end
@@ -1054,18 +1210,18 @@ function on_init()
         call_anywhere = config.get_bool("call_anywhere") or false,
         keys = {
             call = key("key_call", "B"), drive = key("key_drive", "E"), trunk = key("key_trunk", "G"),
-            lights = key("key_lights", "L"), handbrake = key("key_handbrake", "Space"),
+            lights = key("key_lights", "L"), handbrake = key("key_handbrake", "Space"), boost = key("key_boost", "LShift"),
         },
         pad = {
             call = key("pad_call", "PadDpadDown"), drive = key("pad_drive", "PadY"), trunk = key("pad_trunk", "PadX"),
             lights = key("pad_lights", "PadDpadLeft"), handbrake = key("pad_handbrake", "PadA"),
-            throttle = key("pad_throttle", "PadRT"), brake = key("pad_brake", "PadLT"),
+            throttle = key("pad_throttle", "PadRT"), brake = key("pad_brake", "PadLT"), boost = key("pad_boost", "PadL3"),
         },
     }
     local keys, pad = settings.keys, settings.pad
-    usual = string.lower(table.concat({ keys.drive, keys.trunk, keys.lights, keys.handbrake }, " ")) == "e g l space"
-        and string.lower(table.concat({ pad.drive, pad.trunk, pad.lights, pad.handbrake, pad.throttle, pad.brake }, " "))
-            == "pady padx paddpadleft pada padrt padlt"
+    usual = string.lower(table.concat({ keys.drive, keys.trunk, keys.lights, keys.handbrake, keys.boost }, " ")) == "e g l space lshift"
+        and string.lower(table.concat({ pad.drive, pad.trunk, pad.lights, pad.handbrake, pad.throttle, pad.brake, pad.boost }, " "))
+            == "pady padx paddpadleft pada padrt padlt padl3"
     Physics.setup(CAR, settings)
     origin_height = Physics.com_height() + LIFT
     define()
@@ -1110,6 +1266,11 @@ function on_init()
         }
         return true
     end)
+    -- Dust_Boost seconds: as if its key were held, for tests.
+    register("Boost", { "seconds" }, function(seconds)
+        boost.try = clock + (seconds or BOOST_TIME)
+        return seated
+    end)
     -- Dust_Look degrees tilt distance: hold the camera there, measured from behind the car, for tests.
     register("Look", { "degrees", "tilt", "distance" }, function(degrees, tilt, distance)
         if not seated then
@@ -1126,8 +1287,8 @@ function on_init()
         end
         local p = car.last or { x = 0, y = 0, z = 0 }
         log.info(string.format(
-            "%s: status %s seated=%d travelled=%dm speed=%dkmh top=%dkmh wheels=%d upright=%.2f clearance=%.0f highest=%.0f knocks=%d at=%.0f,%.0f,%.0f", CAR.id,
-            car.mode, if seated then 1 else 0, math.floor(car.travelled / 70), math.floor((car.speed or 0) / KMH + 0.5),
+            "%s: status %s seated=%d lag=%d boost=%d%% travelled=%dm speed=%dkmh top=%dkmh wheels=%d upright=%.2f clearance=%.0f highest=%.0f knocks=%d at=%.0f,%.0f,%.0f", CAR.id,
+            car.mode, if seated then 1 else 0, math.floor(car.lag), math.floor(boost.left * 100 + 0.5), math.floor(car.travelled / 70), math.floor((car.speed or 0) / KMH + 0.5),
             math.floor(car.top / KMH + 0.5), car.on or 0, car.upright or 0, car.clearance, car.highest, car.knocks, p.x, p.y, p.z
         ))
         log.info(CAR.id .. ": touching " .. Physics.touching())
@@ -1200,7 +1361,7 @@ function on_event_v02(kind, data)
         local name = data.name
         if string.sub(name, 1, #ON_PAD) == ON_PAD then
             on_pad, name = true, CAR.id .. "." .. string.sub(name, #ON_PAD + 1)
-        elseif ON_KEY[name] or name == CAR.id .. ".handbrake" then
+        elseif ON_KEY[name] or name == CAR.id .. ".handbrake" or name == CAR.id .. ".boost" then
             on_pad = false
         end
         local press = ON_KEY[name]

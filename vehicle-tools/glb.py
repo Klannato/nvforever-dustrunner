@@ -19,6 +19,7 @@ import sys
 from dataclasses import dataclass, field
 
 WHEELS = ("wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr")
+TWO_WHEELS = ("wheel_f", "wheel_r")  # a motorcycle's, instead
 STEERING = "steering_wheel"
 
 # What NVForever 0.10.1 accepts in one model (engine/nvforever codemod_gltf.rs).
@@ -46,6 +47,7 @@ class Material:
     emissive: Vec = (0.0, 0.0, 0.0)
     texture: bytes | None = None  # PNG
     alpha_test: float | None = None
+    alpha: float = 1.0
     double_sided: bool = False
 
 
@@ -91,6 +93,34 @@ class Part:
         return lo, hi
 
 
+def add_flames(parts: dict[str, Part], materials: list[Material], exhausts, size: float = 1.0) -> None:
+    """A flame behind each exhaust, for the boost. They are made a hundredth of their size, which
+    hides them wherever the model is shown as it is; the mod blows them up while they burn."""
+    materials += [
+        Material("flame_core", (1.0, 0.9, 0.7), 0.0, 1.0, (5.0, 3.6, 1.6), alpha=0.95, double_sided=True),
+        Material("flame", (1.0, 0.45, 0.1), 0.0, 1.0, (2.6, 0.7, 0.06), alpha=0.5, double_sided=True),
+    ]
+    shapes = {
+        "flame_core": [(2, 0.0), (0, 3.2), (-6, 4.0), (-14, 3.2), (-24, 1.7), (-34, 0.0)],
+        "flame": [(1, 3.4), (-6, 5.6), (-16, 6.2), (-30, 4.8), (-48, 2.4), (-66, 0.0)],
+    }
+    for i, at in enumerate(exhausts, 1):
+        part = parts[f"flame_{i}"] = Part(tuple(at))
+        for name, profile in shapes.items():
+            points, normals, uvs, triangles = [], [], [], []
+            for along, radius in profile:
+                for k in range(15):
+                    a = math.tau * k / 14
+                    points.append(tuple(0.01 * size * c for c in (radius * math.cos(a), along, radius * math.sin(a))))
+                    normals.append((math.cos(a), 0.0, math.sin(a)))
+                    uvs.append((k / 14, along / 66))
+            for r in range(len(profile) - 1):
+                for k in range(14):
+                    a = r * 15 + k
+                    triangles += [(a, a + 1, a + 16), (a, a + 16, a + 15)]
+            part.mesh(name).add(points, normals, uvs, triangles)
+
+
 def _axes(p) -> Vec:
     return (p[0], p[2], -p[1])
 
@@ -125,7 +155,7 @@ def write(path: str, parts: dict[str, Part], materials: list[Material]) -> None:
 
     gltf_materials = []
     for m in materials:
-        pbr = {"baseColorFactor": [*m.color, 1.0], "metallicFactor": m.metallic, "roughnessFactor": m.roughness}
+        pbr = {"baseColorFactor": [*m.color, m.alpha], "metallicFactor": m.metallic, "roughnessFactor": m.roughness}
         if m.texture:
             images.append({"bufferView": view(m.texture), "mimeType": "image/png"})
             textures.append({"source": len(images) - 1, "sampler": 0})
@@ -133,6 +163,8 @@ def write(path: str, parts: dict[str, Part], materials: list[Material]) -> None:
         entry = {"name": m.name, "pbrMetallicRoughness": pbr, "emissiveFactor": list(m.emissive)}
         if m.alpha_test is not None:
             entry |= {"alphaMode": "MASK", "alphaCutoff": m.alpha_test}
+        elif m.alpha < 1:
+            entry["alphaMode"] = "BLEND"
         if m.double_sided:
             entry["doubleSided"] = True
         gltf_materials.append(entry)
@@ -199,7 +231,8 @@ def _check_wheels(doc: dict) -> tuple[list[str], list[str]]:
     nodes, accessors = doc.get("nodes", []), doc.get("accessors", [])
     parent = {c: i for i, n in enumerate(nodes) for c in n.get("children", [])}
     by_name = {n.get("name"): i for i, n in enumerate(nodes)}
-    for name in WHEELS:
+    two = any(name in by_name for name in TWO_WHEELS)
+    for name in TWO_WHEELS if two else WHEELS:
         i = by_name.get(name)
         if i is None:
             errors.append(f"no node named {name}")
@@ -219,6 +252,10 @@ def _check_wheels(doc: dict) -> tuple[list[str], list[str]]:
             errors.append(f"{name}'s pivot is {off:.1f} units off its hub, so it would wobble")
         x, up, back = nodes[i].get("translation", [0, 0, 0])
         facts.append(f"{name}: hub ({x:.1f}, {-back:.1f}, {up:.1f}), radius {(hi[1] - lo[1]) / 2:.1f}")
+        if two:
+            if abs(x) > 0.5 or -back * (1 if name == "wheel_f" else -1) <= 0:
+                errors.append(f"{name} is not in the middle of the {'front' if name == 'wheel_f' else 'rear'}")
+            continue
         side, end = (-1 if name[-1] == "l" else 1), (1 if name[-2] == "f" else -1)
         if x * side <= 0 or -back * end <= 0:
             errors.append(f"{name} is not at the {'front' if end > 0 else 'rear'} {'left' if side < 0 else 'right'}")
@@ -267,11 +304,24 @@ def check(path: str) -> tuple[list[str], list[str]]:
     return errors + wheel_errors, facts + wheel_facts
 
 
+def points_line(name: str, points) -> str:
+    return f"    {name} = {{ " + ", ".join(f"{{ x = {x + 0:.1f}, y = {y:.1f}, z = {z:.1f} }}" for x, y, z in points) + " },"
+
+
+def exhaust_line(exhausts) -> str:
+    """Where the boost's flames come out."""
+    return points_line("exhausts", exhausts)
+
+
 def write_measurements(
-    path: str, mod_id: str, prefix: str, name: str, asset: str, parts: dict[str, Part], steering_axis: Vec | None
+    path: str, mod_id: str, prefix: str, name: str, asset: str, parts: dict[str, Part], steering_axis: Vec | None,
+    exhausts=(), track: float = 0.0,
 ) -> None:
     """The Luau file that tells the mod the model's size, so both always agree."""
     lo, hi = parts["chassis"].bounds()
+    if track:  # a motorcycle's front is on its fork; its handlebars are above what it runs into
+        f_lo, f_hi = parts[STEERING].bounds()
+        lo, hi = (lo[0], *map(min, lo[1:], f_lo[1:])), (hi[0], *map(max, hi[1:], f_hi[1:]))
     lines = [
         "-- Written by vehicle-tools: the measurements of the model in assets/. Game units",
         "-- (70 to a metre), x right, y forward, z up from the ground. Build the model again",
@@ -284,10 +334,14 @@ def write_measurements(
         "    wheels = {",
     ]
     for wheel in WHEELS:
-        w_lo, w_hi = parts[wheel].bounds()
-        x, y, z = parts[wheel].pivot
+        # Each of a motorcycle's wheels stands for two that are close together.
+        name = wheel if wheel in parts else "wheel_" + wheel[-2]
+        w_lo, w_hi = parts[name].bounds()
+        x, y, z = parts[name].pivot
+        if name != wheel:
+            x = -track if wheel[-1] == "l" else track
         radius = (w_hi[2] - w_lo[2]) / 2
-        lines.append(f'        {{ name = "{wheel}", x = {x:.2f}, y = {y:.2f}, z = {z:.2f}, radius = {radius:.2f} }},')
+        lines.append(f'        {{ name = "{name}", x = {x:.2f}, y = {y:.2f}, z = {z:.2f}, radius = {radius:.2f} }},')
     lines += [
         "    },",
         f"    hull_min = {{ x = {lo[0]:.2f}, y = {lo[1]:.2f}, z = {lo[2]:.2f} }},",
@@ -300,6 +354,8 @@ def write_measurements(
         x, y, z = parts[STEERING].pivot
         w_lo, w_hi = parts[STEERING].bounds()
         lines.append(f"    steering = {{ x = {x:.2f}, y = {y:.2f}, z = {z:.2f}, radius = {(w_hi[0] - w_lo[0]) / 2 - 1.1:.2f} }},")
+    if exhausts:
+        lines.append(exhaust_line(exhausts))
     lines.append("}")
     with open(path, "w", encoding="utf-8", newline="\n") as fh:
         fh.write("\n".join(lines) + "\n")

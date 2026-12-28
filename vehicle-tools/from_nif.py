@@ -393,7 +393,7 @@ def new_wheel(radius: float, width: float) -> glb.Part:
     return part
 
 
-def write_mod(folder: str, name: str, parts: dict, materials: list, source: str) -> str:
+def write_mod(folder: str, name: str, parts: dict, materials: list, source: str, track: float = 0.0) -> str:
     """A copy of the Dustrunner that drives this model instead. Returns the model's path."""
     mod_id = re.sub(r"[^a-z0-9]+", "-", os.path.basename(os.path.abspath(folder)).lower()).strip("-")
     if not mod_id or not mod_id[0].isalpha() or mod_id == "dustrunner":
@@ -407,7 +407,7 @@ def write_mod(folder: str, name: str, parts: dict, materials: list, source: str)
     elif os.path.isdir(folder) and os.listdir(folder):
         raise ConvertError(f"{folder} is not empty")
     os.makedirs(os.path.join(folder, "assets", "audio"), exist_ok=True)
-    for file in ("physics.luau", "driver.luau", "main.luau", "config.toml", "assets/audio/engine.wav"):
+    for file in ("physics.luau", "driver.luau", "main.luau", "config.toml", "assets/audio/engine.wav", "assets/audio/boost.wav"):
         shutil.copyfile(os.path.join(TEMPLATE, file), os.path.join(folder, file))
     with open(os.path.join(TEMPLATE, "codemod.toml"), encoding="utf-8") as fh:
         toml = fh.read()
@@ -426,7 +426,7 @@ def write_mod(folder: str, name: str, parts: dict, materials: list, source: str)
         fh.write(toml)
     model = os.path.join(folder, "assets", "car.glb")
     glb.write(model, parts, materials)
-    glb.write_measurements(os.path.join(folder, "car.luau"), mod_id, prefix, name, "assets/car.glb", parts, None)
+    glb.write_measurements(os.path.join(folder, "car.luau"), mod_id, prefix, name, "assets/car.glb", parts, None, track=track)
     return model
 
 

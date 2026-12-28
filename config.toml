@@ -61,6 +61,11 @@ type = "text"
 default = "Space"
 description = "Handbrake."
 
+[key_boost]
+type = "text"
+default = "LShift"
+description = "Hold for the boost: about 3 seconds of it, which come back in about 8."
+
 [pad_drive]
 type = "text"
 default = "PadY"
@@ -80,6 +85,11 @@ description = "Controller button that brakes, then reverses."
 type = "text"
 default = "PadA"
 description = "Controller handbrake."
+
+[pad_boost]
+type = "text"
+default = "PadL3"
+description = "Controller button for the boost. Hold it, or click it once and it lasts until it is used up, you brake or you click again."
 
 [pad_call]
 type = "text"

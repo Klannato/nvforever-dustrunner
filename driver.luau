@@ -13,8 +13,10 @@ local vec = vector.create
 -- How a body sits: from its hips to where the engine puts it, and from a wrist to its palm.
 Driver.DROP, Driver.BACK, Driver.WRIST = 34, 0, 6
 Driver.LEGS, Driver.FLOOR = 38, 12 -- how far the feet are in front of the hips, and below them
+Driver.ANKLE = 5 -- how far an ankle is above the sole
 Driver.SINK = 4 -- and how far a wrist is below the rim
 Driver.STOOP = -3 -- how far the head is in front of the hips
+Driver.CROUCH = 20 -- the same, on a motorcycle
 local double = nil -- { ref, pose, worn, look_at }
 
 local function ask(name, on, args)
@@ -133,7 +135,7 @@ local function reach(limb, to, bend)
 end
 
 --- Once a frame: where the car is drawn, facing ahead, hands on the wheel.
-function Driver.pose(clock, car, centre, right, ahead, up, angle)
+function Driver.pose(clock, car, centre, right, ahead, up, angle, stopped)
     if not double then
         return
     end
@@ -143,6 +145,9 @@ function Driver.pose(clock, car, centre, right, ahead, up, angle)
     end
     local seat, wheel, axis = car.seat or { x = -19, y = -8, z = 40 }, car.steering, car.steering_axis
     local hips = centre + right * seat.x + ahead * (seat.y + Driver.BACK) + up * (seat.z - Physics.com_height())
+    local function place(p) -- a point of the model, in the world
+        return centre + right * p.x + ahead * p.y + up * (p.z - Physics.com_height())
+    end
     -- Down from the hips to where a body that sits on a chair has its feet.
     local at = hips - vec(0, 0, Driver.DROP)
     for name, value in { X = at.x, Y = at.y, Z = at.z } do
@@ -151,20 +156,30 @@ function Driver.pose(clock, car, centre, right, ahead, up, angle)
     ask("SetAngle", double.ref, { "Z", math.deg(math.atan2(ahead.x, ahead.y)) % 360 })
     -- Feet forward on the pedals rather than down through the floor.
     for i, side in { "left", "right" } do
-        local foot = hips + right * (if i == 1 then -7 else 7) + ahead * Driver.LEGS - up * Driver.FLOOR
-        reach(side .. "-leg", foot, foot - ahead * 12 + up * 60)
+        if car.pegs then
+            local peg = car.pegs[i]
+            local foot = place(peg) + up * Driver.ANKLE - ahead * 4
+            if i == 1 and stopped then -- on the ground, to hold it up
+                foot = place({ x = peg.x - 9, y = peg.y - 4, z = 0 }) + up * Driver.ANKLE
+            end
+            reach(side .. "-leg", foot, foot + ahead * 60 + right * (if i == 1 then -25 else 25) + up * 40)
+        else
+            local foot = hips + right * (if i == 1 then -7 else 7) + ahead * Driver.LEGS - up * Driver.FLOOR
+            reach(side .. "-leg", foot, foot - ahead * 12 + up * 60)
+        end
     end
     -- The engine stands everyone upright, whatever the car does, so the back is bent to lean
     -- with it. The arms hang from the back and are worked out as if it had not moved, so their
     -- targets are turned the other way first.
     local spine = hips + vec(0, 0, 5)
+    local stoop = if car.grips then Driver.CROUCH else Driver.STOOP
     local lean = vector.cross(vec(0, 0, 1), up)
     local sine, cosine = vector.magnitude(lean), up.z
     lean = if sine > 0.001 then lean / sine else ahead
     if cosine < 0.7 then
         sine, cosine = 0.714, 0.7
     end
-    local head = spine + turned(vec(ahead.x * Driver.STOOP, ahead.y * Driver.STOOP, 45), lean, sine, cosine)
+    local head = spine + turned(vec(ahead.x * stoop, ahead.y * stoop, if car.grips then 41 else 45), lean, sine, cosine)
     anim_ik.set_ik_target("driver-back", {
         subject = { kind = "actor", id = double.ref },
         solver = "fabrik",
@@ -173,10 +188,27 @@ function Driver.pose(clock, car, centre, right, ahead, up, angle)
         target_pos = { x = head.x, y = head.y, z = head.z },
         weight = 1,
     })
+    if car.grips then -- bent forward as well: undo the shortest turn from sitting up to that
+        local level = vector.normalize(vec(ahead.x, ahead.y, 0))
+        local from, to = vector.normalize(level * Driver.STOOP + vec(0, 0, 45)), vector.normalize(head - spine)
+        lean = vector.cross(from, to)
+        sine, cosine = vector.magnitude(lean), vector.dot(from, to)
+        lean = if sine > 0.001 then lean / sine else ahead
+    end
     local function unleaned(point)
         return spine + turned(point - spine, lean, -sine, cosine)
     end
     if not wheel or not axis then
+        return
+    end
+    if car.grips then
+        local head, way = place(wheel), right * axis.x + ahead * axis.y + up * axis.z
+        local sine, cosine = math.sin(-angle), math.cos(angle)
+        for i, side in { "left", "right" } do
+            local hand = head + turned(place(car.grips[i]) - head, way, sine, cosine) + up * 2
+            local elbow = hand + right * (if i == 1 then -35 else 35) - ahead * 20 - up * 25
+            reach(side .. "-arm", unleaned(hand), unleaned(elbow))
+        end
         return
     end
     local hub = centre + right * wheel.x + ahead * wheel.y + up * (wheel.z - Physics.com_height())

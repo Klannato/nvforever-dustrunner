@@ -39,6 +39,7 @@ dustrunner=audio.play, config, events, game.read, game.write, input.bind, intero
 | S | LT | brakes, then reverses |
 | A D | left stick | steers |
 | Space | A | handbrake |
+| Shift | left stick click | boost: hold the key, or click once. 3 seconds of it, full again after 8 |
 | L | D-pad left | headlights |
 | G | X | trunk (T is the game's Wait key) |
 
@@ -86,8 +87,8 @@ under "vehicle stations". With such a mod installed the call key stops working, 
   vehicle, so the one you see is a copy that exists only while you drive (`driver.luau`). It holds no weapon.
 - People are not solid to it. You drive through them, unharmed.
 - The keys do nothing while another window is in front of the game.
-- **Leave the game's Physics rate at 60**, its default. The car's own physics counts
-  on 60 steps a second; at 120 it is slow and wanders off its line.
+- **Leave the game's Physics rate at 60**, its default. The mod counts the engine's steps to
+  keep its hidden body near the car.
 
 ## Your own model
 
@@ -144,6 +145,15 @@ parts, 32 textures of 2048). Copy this folder, give it its own `id`,
 `name` and `function-prefix` in `codemod.toml`, and put the same id and prefix
 and the hub positions that `glb.py` printed into `car.luau`.
 For the driver, `seat` in `car.luau` is where the hips go and `steering` is the wheel's middle and radius.
+`exhausts` are the places the boost's flames come out of; `add_flames` in `vehicle-tools/glb.py` puts them in a model.
+
+### A motorcycle
+
+With `two_wheels = true` in `car.luau` the same code rides on two wheels. The model then has `wheel_f` and `wheel_r`
+in its middle, `steering_wheel` is everything that turns with the handlebars (its origin on the axis they turn about),
+and `stand` is the side stand. `grips` and `pegs` are where the rider's hands and feet go, left first. The physics
+stands on two close pairs of wheels and is kept upright; the lean into a bend is worked out for the picture
+(`Physics.lean`). `wheels` names each of the two parts twice, left and right of the middle.
 
 `python3 vehicle-tools/build_dustrunner.py` builds the Dustrunner itself, sound
 included; everything in it is made by that script and is under this
@@ -151,11 +161,14 @@ repository's licence.
 
 ## Handling
 
-`physics.luau` works out springs, tyres, engine and knocks itself, 120 times a
-second, and hands the engine one push a step. Change numbers there, then:
+`physics.luau` works out springs, tyres, engine, boost and knocks itself, 120 times a
+second, and keeps the car's place and speed itself too. The engine puts an unseen solid box
+around every vehicle that a fast car runs into on a slow frame, so the engine's own body is
+only a small weight that is pulled along after the car, and the model is drawn where the car
+really is. Change numbers there, then:
 
 ```bash
-python3 vehicle-tools/simulate.py                    # 40 driving tests in a few seconds, no game
+python3 vehicle-tools/simulate.py                    # driving tests in a few seconds, no game
 python3 -m nvts run --layer vehicle                  # seven tests in the game
 ```
 
@@ -172,16 +185,17 @@ These console functions exist for tests (a converted car has its own prefix):
 | `Dust_Spawn` | the same as B |
 | `Dust_Enter`, `Dust_Exit` | get in from any distance, get out |
 | `Dust_Drive <throttle> <steer> <seconds> [handbrake]` | drives by itself |
+| `Dust_Boost <seconds>` | boosts for as long, while something else drives |
 | `Dust_Lights`, `Dust_Trunk` | the same as L and G |
 | `Dust_Status` | logs what the car did since the last call |
 | `Dust_Look <degrees> <tilt> <distance>` | holds the camera there, for pictures; without numbers it lets go |
 | `Dust_Spawn 1` | also works indoors, for a test room. The engine stops drawing cars indoors after any change of cell |
 
 ```
-codemod[dustrunner]: dustrunner: status loose seated=1 travelled=57m speed=37kmh top=49kmh wheels=4 upright=1.00 clearance=2 highest=70 knocks=0 at=-62975,-76342,5407
+codemod[dustrunner]: dustrunner: status loose seated=1 lag=0 boost=100% travelled=57m speed=37kmh top=49kmh wheels=4 upright=1.00 clearance=2 highest=70 knocks=0 at=-62975,-76342,5407
 ```
 
-`wheels` is how many touch the ground, `highest` the greatest height above it in
+`lag` is how far the engine's body is behind the car, `wheels` how many touch the ground, `highest` the greatest height above it in
 game units. Check those numbers, not only a screenshot: the upstream buggy
 passes `exit_ok`, `no_errors` and "the picture exists" while it climbs into the
 sky. `cases/vehicles.json` shows how:

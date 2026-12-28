@@ -381,6 +381,22 @@ def engine_sound(path: str, rate: int = 22050) -> None:
         fh.writeframes(b"".join(struct.pack("<h", int(loud * math.tanh(1.6 * s / peak))) for s in samples))
 
 
+def boost_sound(path: str, rate: int = 22050) -> None:
+    """One second of a rocket's roar that loops without a click, for the same reason."""
+    rng = random.Random(3)
+    samples = [0.0] * rate
+    for f in rng.sample(range(35, 420), 110) + rng.sample(range(420, 3200), 150):
+        level, phase, step = 1 / (1 + (f / 160) ** 1.1), rng.random() * math.tau, math.tau * f / rate
+        for i in range(rate):
+            samples[i] += level * math.sin(phase + step * i)
+    peak = max(abs(s) for s in samples)
+    with wave.open(path, "wb") as fh:
+        fh.setnchannels(1)
+        fh.setsampwidth(2)
+        fh.setframerate(rate)
+        fh.writeframes(b"".join(struct.pack("<h", int(27000 * math.tanh(2.2 * s / peak))) for s in samples))
+
+
 def main() -> int:
     pivot = (-19.0, 26.0, 74.0)
     parts = {"chassis": chassis(pivot)}
@@ -402,6 +418,8 @@ def main() -> int:
         glb.Material("lamp", (0.95, 0.92, 0.80), 0.0, 0.2, (0.55, 0.50, 0.36)),
         glb.Material("tail_lamp", (0.55, 0.03, 0.02), 0.0, 0.3, (0.35, 0.02, 0.01)),
     ]
+    exhausts = [(-29, -124, 66.5), (29, -124, 66.5)]
+    glb.add_flames(parts, materials, exhausts)
     model = os.path.join(MOD, "assets", "dustrunner.glb")
     os.makedirs(os.path.join(MOD, "assets", "audio"), exist_ok=True)
     lines = ["-- Written by vehicle-tools: the paint jobs in assets/. The first is the one a new car has.", "COLOURS = {"]
@@ -413,9 +431,11 @@ def main() -> int:
     with open(os.path.join(MOD, "colours.luau"), "w", encoding="utf-8", newline="\n") as fh:
         fh.write("\n".join(lines + ["}"]) + "\n")
     glb.write_measurements(
-        os.path.join(MOD, "car.luau"), "dustrunner", "Dust_", "Dustrunner", "assets/dustrunner.glb", parts, STEERING_AXIS
+        os.path.join(MOD, "car.luau"), "dustrunner", "Dust_", "Dustrunner", "assets/dustrunner.glb", parts, STEERING_AXIS,
+        exhausts,
     )
     engine_sound(os.path.join(MOD, "assets", "audio", "engine.wav"))
+    boost_sound(os.path.join(MOD, "assets", "audio", "boost.wav"))
     errors, facts = glb.check(model)
     print("\n".join(facts + [f"FAIL {e}" for e in errors]))
     triangles = sum(len(m.indices) // 3 for p in parts.values() for m in p.meshes.values())
