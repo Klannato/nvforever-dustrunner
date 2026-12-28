@@ -393,8 +393,9 @@ def new_wheel(radius: float, width: float) -> glb.Part:
     return part
 
 
-def write_mod(folder: str, name: str, parts: dict, materials: list, source: str, track: float = 0.0) -> str:
-    """A copy of the Dustrunner that drives this model instead. Returns the model's path."""
+def write_mod(folder: str, name: str, parts: dict, materials: list, source: str, track: float = 0.0, settings: dict | None = None) -> str:
+    """A copy of the Dustrunner that drives this model instead, with its own defaults for some
+    settings. Returns the model's path."""
     mod_id = re.sub(r"[^a-z0-9]+", "-", os.path.basename(os.path.abspath(folder)).lower()).strip("-")
     if not mod_id or not mod_id[0].isalpha() or mod_id == "dustrunner":
         raise ConvertError(f"the folder's name becomes the mod's id: {mod_id or folder!r} will not do, pick another")
@@ -409,6 +410,15 @@ def write_mod(folder: str, name: str, parts: dict, materials: list, source: str,
     os.makedirs(os.path.join(folder, "assets", "audio"), exist_ok=True)
     for file in ("physics.luau", "driver.luau", "main.luau", "config.toml", "assets/audio/engine.wav", "assets/audio/boost.wav"):
         shutil.copyfile(os.path.join(TEMPLATE, file), os.path.join(folder, file))
+    config = os.path.join(folder, "config.toml")
+    with open(config, encoding="utf-8") as fh:
+        text = fh.read()
+    for key, value in (settings or {}).items():
+        text, n = re.subn(rf"(?m)^(\[{key}\]\ntype = .*\ndefault = ).*$", lambda m: m[1] + json.dumps(value), text)
+        if n != 1:
+            raise ConvertError(f"{TEMPLATE}/config.toml has no setting {key!r}")
+    with open(config, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
     with open(os.path.join(TEMPLATE, "codemod.toml"), encoding="utf-8") as fh:
         toml = fh.read()
     for key, value in {

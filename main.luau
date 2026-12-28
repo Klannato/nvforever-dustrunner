@@ -33,6 +33,7 @@ local on_pad = false -- the player is using a controller, as far as can be told
 local lines = { prompt = "", hint = "", speed = "" }
 local SIGNAL = forms.resolve("FalloutNV.esm", 0xA080C) -- PortableTurretDamage
 local hud_answered = -10 -- when it last did
+local spoke = false -- whether it said anything in the last frame
 local hud_wait = 0 -- for how long there has been something to draw and no answer
 local aiming = false
 -- The boost: BOOST_TIME seconds of it, back in BOOST_REFILL.
@@ -342,6 +343,7 @@ end
 --   state     ""                      -> "<colour, or 0 without a car> <1 if its trunk was used> <1 if driving>"
 --   menu      "1" or "0"             -> "ok"; between the two the car leaves the buttons and the screen alone
 --   build     "x y z heading colour"  -> "ok", or "blocked", "driving", "busy" or "indoors"
+--   remove    ""                      -> "ok", or "driving"; takes the car away, for when another is built instead
 -- Once one has asked for the colours, the call key no longer works, unless call_anywhere is on.
 local station = false
 local menu_open = false
@@ -438,6 +440,17 @@ local function answer_station(_caller, name, payload)
             return "bad request"
         end
         return start_build(n[1], n[2], n[3], n[4], n[5])
+    elseif name == "remove" then
+        if seated then
+            return "driving"
+        end
+        drop_build()
+        search = nil
+        if car then
+            remove()
+            remember()
+        end
+        return "ok"
     end
     return nil, "no such function"
 end
@@ -1051,6 +1064,12 @@ end
 
 --- Hand the lines to the HUD mod, or draw them here when it does not answer.
 local function draw_lines(dt)
+    -- Every vehicle's mod shares the one global, so only the one whose vehicle is out may speak,
+    -- and once more after that, to clear the screen.
+    if not car and not spoke then
+        return
+    end
+    spoke = car ~= nil
     local answer = globals.get(SIGNAL)
     if answer < 0 then
         hud_answered, aiming = clock, answer < -1.5
@@ -1241,7 +1260,7 @@ function on_init()
             settings.pad[name] = nil
         end
     end
-    for _, name in { "colours", "state", "menu", "build" } do
+    for _, name in { "colours", "state", "menu", "build", "remove" } do
         mod_interop.export_function(name)
     end
     mod_interop.on_interop_call(answer_station)
