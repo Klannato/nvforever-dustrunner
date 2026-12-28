@@ -1,12 +1,12 @@
 id = "dustrunner"
 name = "Dustrunner"
-version = "1.0.0"
+version = "1.1.0"
 api = "0.3.1"
 runtime = "luau"
 scripts = ["car.luau", "physics.luau", "main.luau"]
 authors = ["NVForever test suite contributors"]
 license = "MIT"
-description = "A drivable off-road car. Press B to have it parked in front of you, E to drive."
+description = "A drivable off-road car. Press B to have it parked in front of you, E to drive; on a controller, D-pad down and Y."
 permissions = [
     "audio.play",
     "config",

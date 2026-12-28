@@ -1,6 +1,6 @@
 -- Drives the car's physics on made-up ground, without the game, in a second or two:
 --
---   python tools/vehicle/simulate.py          (needs the `luau` command; see docs/vehicles.md)
+--   python vehicle-tools/simulate.py          (needs the `luau` command; see README.md)
 --
 -- The runner puts car.luau and physics.luau in front of this file. World below stands in
 -- for the engine: gravity, whole 1/60 s steps, a one-frame-old state, and forces that act

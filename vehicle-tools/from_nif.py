@@ -1,7 +1,7 @@
 """Turn a car model from your own copy of the game into a drivable mod.
 
-    python tools/vehicle/from_nif.py "meshes/vehicles/nv_chp-patrol-car.nif" --list
-    python tools/vehicle/from_nif.py "meshes/vehicles/nv_chp-patrol-car.nif" --mod my-mods/patrol-car --name "Patrol Car"
+    python vehicle-tools/from_nif.py "meshes/vehicles/nv_chp-patrol-car.nif" --list
+    python vehicle-tools/from_nif.py "meshes/vehicles/nv_chp-patrol-car.nif" --mod my-mods/patrol-car --name "Patrol Car"
 
 The model may be a path in the game's archives or a .nif file on disk. The game's
 cars are wrecks without four good wheels, so the mod gets the Dustrunner's own;
@@ -11,6 +11,7 @@ The result holds the game's artwork. It is for your own game: do not share it.
 
 fnvtool (it comes with the engine) reads the archives and the .nif; this file reads
 textures (.dds) itself. Paths come from nvts.json, or --engine-dir and --data-dir.
+Needs nvforever-testsuite: this mod in its mods/ folder, or its folder in PYTHONPATH.
 """
 
 from __future__ import annotations
@@ -28,14 +29,14 @@ import tempfile
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(os.path.dirname(HERE))
-sys.path[:0] = [HERE, ROOT]
+TEMPLATE = os.path.dirname(HERE)  # the Dustrunner itself
+# The test suite's folder, when the mod is in its mods/ folder.
+sys.path[:0] = [HERE, os.path.dirname(os.path.dirname(TEMPLATE))]
 
 import build_dustrunner  # noqa: E402
 import glb  # noqa: E402
 from nvts.config import ConfigError, load_config  # noqa: E402
 
-TEMPLATE = os.path.join(ROOT, "mods", "dustrunner")
 NOTICE = "Holds artwork converted from the game. For your own use: do not share or upload it."
 FRONT = {  # which way the model faces -> how to turn it to face +y
     "+y": lambda p: p,

@@ -1,4 +1,4 @@
--- Written by tools/vehicle: the measurements of the model in assets/. Game units
+-- Written by vehicle-tools: the measurements of the model in assets/. Game units
 -- (70 to a metre), x right, y forward, z up from the ground. Build the model again
 -- instead of editing this file.
 CAR = {

@@ -55,3 +55,38 @@ description = "Key that switches the headlights."
 type = "text"
 default = "Space"
 description = "Handbrake."
+
+[pad_drive]
+type = "text"
+default = "PadY"
+description = "Controller button that gets in and out. Buttons: PadA, PadB, PadX, PadY, PadLB, PadRB, PadLT, PadRT, PadL3, PadR3, PadDpadUp, PadDpadDown, PadDpadLeft, PadDpadRight, PadStart, PadBack; none for no button."
+
+[pad_throttle]
+type = "text"
+default = "PadRT"
+description = "Controller button that drives forward."
+
+[pad_brake]
+type = "text"
+default = "PadLT"
+description = "Controller button that brakes, then reverses."
+
+[pad_handbrake]
+type = "text"
+default = "PadA"
+description = "Controller handbrake."
+
+[pad_call]
+type = "text"
+default = "PadDpadDown"
+description = "Controller button that parks the car in front of you. The game's own hotkey on it works too."
+
+[pad_trunk]
+type = "text"
+default = "PadX"
+description = "Controller button that opens the trunk."
+
+[pad_lights]
+type = "text"
+default = "PadDpadLeft"
+description = "Controller button that switches the headlights."
