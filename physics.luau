@@ -74,6 +74,12 @@ function Physics.setup(car, settings)
             point(x, y, mid, 0, y)
         end
     end
+    -- Its belly, from above: a long car sinks onto a ledge between its axles.
+    for _, y in { car.wheels[3].y * 0.6, 0, car.wheels[1].y * 0.6 } do
+        for _, x in { lo.x * 0.5, hi.x * 0.5 } do
+            table.insert(hull, { at = vec(x, y, low), from = vec(x, y, mid + 10) })
+        end
+    end
 end
 
 function Physics.com_height(): number

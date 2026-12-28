@@ -421,6 +421,7 @@ def write_mod(folder: str, name: str, parts: dict, materials: list, source: str)
         toml, n = re.subn(rf"(?m)^{key} = .*$", lambda _: f"{key} = {json.dumps(value)}", toml)
         if n != 1:
             raise ConvertError(f"{TEMPLATE}/codemod.toml has no single {key!r} line")
+    toml = toml.replace('"colours.luau", ', "")  # those are the Dustrunner's own
     with open(toml_path, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(toml)
     model = os.path.join(folder, "assets", "car.glb")
