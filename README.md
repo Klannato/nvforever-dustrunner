@@ -26,7 +26,7 @@ in this order:
 dustrunner=1
 
 [CodeModPermissions]
-dustrunner=audio.play, config, events, game.read, game.write, input.bind, save, script.functions, ui, ui.overlay, vehicles.control, vfx.draw
+dustrunner=audio.play, config, events, game.read, game.write, input.bind, interop.export, save, script.functions, ui, ui.overlay, vehicles.control, vfx.draw
 ```
 
 ## Driving
@@ -68,6 +68,13 @@ The mod draws its prompts and speed itself, in the only font a code mod has. A c
 them in the game's font instead: the two talk through the unused game global `PortableTurretDamage`, as
 described above `SIGNAL` in `main.luau`. While the crosshair is on something to use or loot, that mod says so
 and the car leaves its buttons alone. With any button changed from its default, the car draws the text itself.
+
+### Colours and vehicle stations
+
+The car comes in Rust, Olive Drab, Atomic Blue and Highwayman Black (`COLOURS` in `vehicle-tools/build_dustrunner.py`).
+Called with its key it is rust, or whatever colour it already has. The others are for vehicle station mods: another
+code mod can have the car built on a spot in a colour through `mod_interop`; the calls are described in `main.luau`
+under "vehicle stations". With such a mod installed the call key stops working, unless *call_anywhere* is on.
 
 ### Good to know
 

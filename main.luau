@@ -104,16 +104,24 @@ local function player_view()
 end
 
 -- --- the car's life ----------------------------------------------------------------
-local function define()
+-- Another model than the Dustrunner has no colours.luau and comes as it is.
+local colours = COLOURS or { { key = "", name = "", asset = CAR.asset } }
+
+--- The engine's name for the car in a colour. The first keeps the plain name, for older saves.
+local function kind_of(colour: number): string
+    return if colour > 1 then "car_" .. colours[colour].key else "car"
+end
+
+local function define_as(colour)
     local seat = CAR.seat or { x = -19, y = -8, z = 40 }
     -- The engine keeps a box of 96 by 180 around every car, which does not turn with it. A spot
     -- that touches it counts as blocked, and with both doors blocked the player lands on the
     -- roof; 140 is clear of the box whichever way the car faces.
     local doors = math.max(-CAR.hull_min.x + 36, CAR.hull_max.x + 36, 140)
     local ok, problem = vehicles.define_vehicle({
-        vehicle_key = "car",
+        vehicle_key = kind_of(colour),
         name = CAR.name,
-        asset = CAR.asset,
+        asset = colours[colour].asset,
         drive_kind = "wheeled",
         mass = Physics.MASS,
         half_extents = { x = 2, y = 2, z = 2 },
@@ -134,13 +142,19 @@ local function define()
     end
 end
 
+local function define()
+    for colour in colours do
+        define_as(colour)
+    end
+end
+
 local function remember()
     if not car then
         storage.remove("car")
         return
     end
     local p, q = car.home, car.home_turn
-    local numbers = { p.x, p.y, p.z, q.x, q.y, q.z, q.w, car.world, if seated then 1 else 0, if car.trunk_used then 1 else 0 }
+    local numbers = { p.x, p.y, p.z, q.x, q.y, q.z, q.w, car.world, if seated then 1 else 0, if car.trunk_used then 1 else 0, car.colour }
     for i, n in ipairs(numbers) do
         numbers[i] = string.format("%.5f", n)
     end
@@ -160,14 +174,15 @@ local function draw_at(state, pose)
     vehicles.set_part_transform(car.handle, "car", table_of(off - up * origin_height), turn)
 end
 
-local function put(pos, turn, world): boolean
-    local handle, problem = vehicles.spawn_vehicle("car", table_of(pos), turn)
+local function put(pos, turn, world, colour): boolean
+    colour = if colour and colours[colour] then colour else 1
+    local handle, problem = vehicles.spawn_vehicle(kind_of(colour), table_of(pos), turn)
     if not handle then
         log.error(CAR.id .. ": the engine would not make the car: " .. tostring(problem and problem.message))
         return false
     end
     car = {
-        handle = handle, mode = "loose", world = world, home = pos, home_turn = turn, still = 0, upset = 0,
+        handle = handle, mode = "loose", world = world, colour = colour, home = pos, home_turn = turn, still = 0, upset = 0,
         carry = 0, last = nil, waited = 0, dust = {}, controls = { throttle = 0, steer = 0, brake = 1, handbrake = true },
         travelled = 0, clearance = 0, highest = 0, top = 0, knocks = 0, glide = {}, astray = 0,
     }
@@ -266,10 +281,11 @@ local function look_for_spot()
         local ground, up, ahead = try_spot(search.feet, out, AWAY[n // #AROUND + 1])
         if ground then
             local pos, rot = Physics.rest_pose(ground, up, ahead)
+            local colour = if car then car.colour else 1
             if car then
                 remove()
             end
-            put(pos, rot, search.world)
+            put(pos, rot, search.world, colour)
             search = nil
             return
         end
@@ -279,7 +295,7 @@ end
 local COMPASS = { "north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest" }
 
 local function call_car(): boolean
-    if seated or search then
+    if seated or search or build then
         return false
     end
     local world = current_world()
@@ -303,6 +319,112 @@ local function call_car(): boolean
     asked_again = 0
     search = { feet = player.feet, view = player_view(), world = world, tried = 0 }
     return true
+end
+
+-- --- vehicle stations --------------------------------------------------------------------
+-- Another code mod can have the car built on a spot of its choosing. It calls, with numbers in text:
+--   colours   ""                      -> "Rust|Olive Drab|..."
+--   state     ""                      -> "<colour, or 0 without a car> <1 if its trunk was used> <1 if driving>"
+--   menu      "1" or "0"             -> "ok"; between the two the car leaves the buttons and the screen alone
+--   build     "x y z heading colour"  -> "ok", or "blocked", "driving", "busy" or "indoors"
+-- Once one has asked for the colours, the call key no longer works, unless call_anywhere is on.
+local station = false
+local menu_open = false
+local build = nil -- { pos, rot, world, colour, left, ghost, sparks, light } while one is being built
+local BUILD_TIME = 2.2
+
+local function drop_build()
+    if build then
+        release(build.ghost)
+        release(build.sparks)
+        release(build.light)
+        build = nil
+    end
+end
+
+local function start_build(x, y, z, heading, colour): string
+    if seated then
+        return "driving"
+    elseif build or search then
+        return "busy"
+    end
+    local world = current_world()
+    if world == 0 then
+        return "indoors"
+    end
+    local a = math.rad(heading)
+    local ground, up, ahead = try_spot(vec(x, y, z), vec(math.cos(a), -math.sin(a), 0), 1)
+    if not ground then
+        return "blocked"
+    end
+    if car then
+        remove()
+        remember()
+    end
+    local pos, rot = Physics.rest_pose(ground, up, ahead)
+    build = { pos = pos, rot = rot, ground = ground, world = world, colour = colour, left = BUILD_TIME }
+    build.ghost = vfx.spawn_mesh_instance({
+        asset = colours[colour].asset, tint = { r = 0.02, g = 0.22, b = 0.9 },
+        transform = { translation = table_of(ground), rotation = rot, scale = 0.05 },
+    })
+    build.sparks = vfx.spawn_particle_emitter({
+        anchor = { world = table_of(ground + vec(0, 0, 20)) }, rate = 90, lifetime = 0.9, size_start = 5, size_end = 1,
+        velocity = { x = 0, y = 0, z = 110 }, spread_angle = 0.35, gravity = 0, emit_radius = 95, alpha = 0.9, additive = true,
+        color_start = { r = 0.4, g = 0.8, b = 1 }, color_end = { r = 0.1, g = 0.3, b = 1 },
+    })
+    build.light = vfx.spawn_dynamic_light({
+        kind = "point", anchor = { world = table_of(ground + vec(0, 0, 120)) }, color = { r = 0.35, g = 0.7, b = 1 },
+        intensity = 4000, radius = 500,
+    })
+    return "ok"
+end
+
+local function go_on_building(dt)
+    build.left -= dt
+    if build.left > 0 then
+        local done = 1 - build.left / BUILD_TIME
+        local size = 0.05 + 0.95 * math.min(1, done * 1.25) ^ 0.5
+        local flicker = 0.985 + 0.015 * math.sin(build.left * 70)
+        if build.ghost then
+            vfx.update_mesh_instance(build.ghost, { translation = table_of(build.ground), rotation = build.rot, scale = size * flicker }, true)
+        end
+        return
+    end
+    local b = build
+    drop_build()
+    if put(b.pos, b.rot, b.world, b.colour) then
+        vfx.burst_particles({
+            anchor = { world = table_of(b.ground + vec(0, 0, 45)) }, burst_count = 60, lifetime = 0.7, size_start = 6, size_end = 1,
+            velocity = { x = 0, y = 0, z = 90 }, spread_angle = 1.5, gravity = -200, emit_radius = 80, alpha = 0.9, additive = true,
+            color_start = { r = 0.6, g = 0.9, b = 1 }, color_end = { r = 0.1, g = 0.3, b = 1 },
+        })
+    end
+end
+
+local function answer_station(_caller, name, payload)
+    if name == "colours" then
+        station = true
+        local names = {}
+        for i, c in colours do
+            names[i] = c.name
+        end
+        return table.concat(names, "|")
+    elseif name == "state" then
+        return string.format("%d %d %d", if car then car.colour else 0, if car and car.trunk_used then 1 else 0, if seated then 1 else 0)
+    elseif name == "menu" then
+        menu_open = payload == "1"
+        return "ok"
+    elseif name == "build" then
+        local n = {}
+        for word in string.gmatch(tostring(payload), "%S+") do
+            table.insert(n, tonumber(word))
+        end
+        if #n ~= 5 or not colours[n[5]] then
+            return "bad request"
+        end
+        return start_build(n[1], n[2], n[3], n[4], n[5])
+    end
+    return nil, "no such function"
 end
 
 -- --- getting in and out --------------------------------------------------------------
@@ -334,7 +456,7 @@ end
 local AMBER = { r = 1, g = 0.76, b = 0.3, a = 1 }
 
 local function near(): boolean
-    if not car or not car.shown or car.astray > 0 or seated then
+    if menu_open or not car or not car.shown or car.astray > 0 or seated then
         return false
     end
     local right, ahead, up = Physics.axes(car.home_turn)
@@ -453,7 +575,7 @@ end
 
 --- Make the car anew where it should be. It loses what is in its trunk.
 local function replace()
-    local pos, turn, world, board, lights = car.anchor, car.anchor_turn, car.world, seated, car.lights
+    local pos, turn, world, board, lights, colour = car.anchor, car.anchor_turn, car.world, seated, car.lights, car.colour
     log.info(CAR.id .. ": stuck below the ground; put back")
     if car.trunk_used then
         tell("The " .. CAR.name .. " got stuck and had to be replaced. What was in its trunk is lost.")
@@ -463,7 +585,7 @@ local function replace()
         set_seated(false)
     end
     remove()
-    if put(pos, turn, world) then
+    if put(pos, turn, world, colour) then
         car.board, car.lights = board, lights
     end
 end
@@ -570,6 +692,9 @@ local function tick(dt)
     end
     if search then
         look_for_spot()
+    end
+    if build then
+        go_on_building(dt)
     end
     if not car then
         return
@@ -867,6 +992,8 @@ end
 --- After a load, the car is where the save left it (the engine puts it there itself).
 local function load_car()
     drop_effects()
+    drop_build()
+    menu_open = false
     car, demo, search = nil, nil, nil
     if seated then
         seated = false
@@ -888,7 +1015,7 @@ local function load_car()
     if #n < 10 then
         return
     end
-    if put(vec(n[1], n[2], n[3]), { x = n[4], y = n[5], z = n[6], w = n[7] }, n[8]) then
+    if put(vec(n[1], n[2], n[3]), { x = n[4], y = n[5], z = n[6], w = n[7] }, n[8], n[11]) then
         car.trunk_used = n[10] == 1
         car.board = n[9] == 1
     end
@@ -911,6 +1038,7 @@ function on_init()
         grip = config.get_float("grip") or 1,
         camera = config.get_float("camera_distance") or 330,
         metric = config.get_bool("metric") or false,
+        call_anywhere = config.get_bool("call_anywhere") or false,
         keys = {
             call = key("key_call", "B"), drive = key("key_drive", "E"), trunk = key("key_trunk", "G"),
             lights = key("key_lights", "L"), handbrake = key("key_handbrake", "Space"),
@@ -944,6 +1072,10 @@ function on_init()
             settings.pad[name] = nil
         end
     end
+    for _, name in { "colours", "state", "menu", "build" } do
+        mod_interop.export_function(name)
+    end
+    mod_interop.on_interop_call(answer_station)
     register("Spawn", {}, call_car)
     register("Enter", {}, function() -- from any distance, for tests
         return enter(true)
@@ -1003,7 +1135,11 @@ end
 -- Every mod hears of every mod's keys, by name alone, so the names carry the mod's id.
 local ON_PAD = CAR.id .. ".pad." -- in front of the same names, for a controller's buttons
 local ON_KEY = {
-    [CAR.id .. ".call"] = call_car,
+    [CAR.id .. ".call"] = function()
+        if settings.call_anywhere or not station then
+            call_car()
+        end
+    end,
     [CAR.id .. ".drive"] = function()
         return if seated then leave() else not aiming and enter(false)
     end,

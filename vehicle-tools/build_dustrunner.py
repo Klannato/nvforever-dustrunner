@@ -26,6 +26,15 @@ TYRE_WIDTH = 20.0
 STEERING_AXIS = (0.0, -0.82, 0.57)
 
 
+# The paint jobs: key, name, paint, what shows where it has worn off. The first is assets/dustrunner.glb.
+COLOURS = [
+    ("rust", "Rust", (0.62, 0.27, 0.10), (0.24, 0.13, 0.08)),
+    ("olive", "Olive Drab", (0.27, 0.30, 0.14), (0.20, 0.14, 0.09)),
+    ("blue", "Atomic Blue", (0.16, 0.38, 0.50), (0.23, 0.14, 0.09)),
+    ("black", "Highwayman Black", (0.055, 0.055, 0.06), (0.21, 0.13, 0.09)),
+]
+
+
 # --- vectors -----------------------------------------------------------------
 def sub(a, b):
     return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
@@ -382,10 +391,9 @@ def main() -> int:
     for part in parts.values():
         shade(part)
 
-    paint = worn(11, (0.62, 0.27, 0.10), (0.24, 0.13, 0.08), (0.55, 0.43, 0.29), 0.66)
     bare = worn(23, (0.34, 0.33, 0.31), (0.30, 0.17, 0.10), (0.45, 0.37, 0.27), 0.62)
     materials = [
-        glb.Material("paint", metallic=0.1, roughness=0.62, texture=paint),
+        glb.Material("paint", metallic=0.1, roughness=0.62),
         glb.Material("frame", (0.42, 0.42, 0.44), 0.55, 0.55, texture=bare),
         glb.Material("steel", metallic=0.6, roughness=0.5, texture=bare),
         glb.Material("rubber", (0.055, 0.052, 0.05), 0.0, 0.92),
@@ -396,7 +404,14 @@ def main() -> int:
     ]
     model = os.path.join(MOD, "assets", "dustrunner.glb")
     os.makedirs(os.path.join(MOD, "assets", "audio"), exist_ok=True)
-    glb.write(model, parts, materials)
+    lines = ["-- Written by vehicle-tools: the paint jobs in assets/. The first is the one a new car has.", "COLOURS = {"]
+    for i, (key, name, paint, under) in enumerate(COLOURS):
+        materials[0].texture = worn(11, paint, under, (0.55, 0.43, 0.29), 0.66)
+        path = f"assets/dustrunner{'_' + key if i else ''}.glb"
+        glb.write(os.path.join(MOD, path), parts, materials)
+        lines.append(f'    {{ key = "{key}", name = "{name}", asset = "{path}" }},')
+    with open(os.path.join(MOD, "colours.luau"), "w", encoding="utf-8", newline="\n") as fh:
+        fh.write("\n".join(lines + ["}"]) + "\n")
     glb.write_measurements(
         os.path.join(MOD, "car.luau"), "dustrunner", "Dust_", "Dustrunner", "assets/dustrunner.glb", parts, STEERING_AXIS
     )

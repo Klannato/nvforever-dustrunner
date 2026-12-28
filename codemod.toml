@@ -1,9 +1,9 @@
 id = "dustrunner"
 name = "Dustrunner"
-version = "1.2.0"
+version = "1.3.0"
 api = "0.3.1"
 runtime = "luau"
-scripts = ["car.luau", "physics.luau", "main.luau"]
+scripts = ["car.luau", "colours.luau", "physics.luau", "main.luau"]
 authors = ["NVForever test suite contributors"]
 license = "MIT"
 description = "A drivable off-road car. Press B to have it parked in front of you, E to drive; on a controller, D-pad down and Y."
@@ -14,6 +14,7 @@ permissions = [
     "game.read",
     "game.write",
     "input.bind",
+    "interop.export",
     "save",
     "script.functions",
     "ui",

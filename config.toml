@@ -31,6 +31,11 @@ type = "bool"
 default = false
 description = "Show the speed in km/h instead of mph."
 
+[call_anywhere]
+type = "bool"
+default = false
+description = "For testing: the call key works anywhere even when a vehicle station mod, such as Catch-A-Ride, is installed."
+
 [key_call]
 type = "text"
 default = "B"
