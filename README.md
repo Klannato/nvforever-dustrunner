@@ -82,7 +82,8 @@ under "vehicle stations". With such a mod installed the call key stops working, 
   a trip that starts there ends with you and the car back where it last stood.
 - **Calling a car that has things in its trunk empties it.** The first press only
   warns; press B again to go ahead.
-- There is no visible driver: the engine hides the player's body in a vehicle.
+- **You see yourself at the wheel**, in what you are wearing. The engine hides the player's own body in a
+  vehicle, so the one you see is a copy that exists only while you drive (`driver.luau`). It holds no weapon.
 - People are not solid to it. You drive through them, unharmed.
 - The keys do nothing while another window is in front of the game.
 - **Leave the game's Physics rate at 60**, its default. The car's own physics counts
@@ -142,6 +143,7 @@ It checks names, pivots and the engine's limits (16 MB, 200,000 vertices, 256
 parts, 32 textures of 2048). Copy this folder, give it its own `id`,
 `name` and `function-prefix` in `codemod.toml`, and put the same id and prefix
 and the hub positions that `glb.py` printed into `car.luau`.
+For the driver, `seat` in `car.luau` is where the hips go and `steering` is the wheel's middle and radius.
 
 `python3 vehicle-tools/build_dustrunner.py` builds the Dustrunner itself, sound
 included; everything in it is made by that script and is under this
@@ -172,6 +174,8 @@ These console functions exist for tests (a converted car has its own prefix):
 | `Dust_Drive <throttle> <steer> <seconds> [handbrake]` | drives by itself |
 | `Dust_Lights`, `Dust_Trunk` | the same as L and G |
 | `Dust_Status` | logs what the car did since the last call |
+| `Dust_Look <degrees> <tilt> <distance>` | holds the camera there, for pictures; without numbers it lets go |
+| `Dust_Spawn 1` | also works indoors, for a test room. The engine stops drawing cars indoors after any change of cell |
 
 ```
 codemod[dustrunner]: dustrunner: status loose seated=1 travelled=57m speed=37kmh top=49kmh wheels=4 upright=1.00 clearance=2 highest=70 knocks=0 at=-62975,-76342,5407

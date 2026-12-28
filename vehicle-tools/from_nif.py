@@ -407,7 +407,7 @@ def write_mod(folder: str, name: str, parts: dict, materials: list, source: str)
     elif os.path.isdir(folder) and os.listdir(folder):
         raise ConvertError(f"{folder} is not empty")
     os.makedirs(os.path.join(folder, "assets", "audio"), exist_ok=True)
-    for file in ("physics.luau", "main.luau", "config.toml", "assets/audio/engine.wav"):
+    for file in ("physics.luau", "driver.luau", "main.luau", "config.toml", "assets/audio/engine.wav"):
         shutil.copyfile(os.path.join(TEMPLATE, file), os.path.join(folder, file))
     with open(os.path.join(TEMPLATE, "codemod.toml"), encoding="utf-8") as fh:
         toml = fh.read()

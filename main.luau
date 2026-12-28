@@ -2,6 +2,7 @@
 --
 -- car.luau      the model's measurements, written by vehicle-tools
 -- physics.luau  how it moves
+-- driver.luau   the player seen at the wheel
 -- main.luau     calling it, getting in and out, the camera, sound, lights and saves
 --
 -- To drive another model, replace assets/ and car.luau (see README.md).
@@ -130,6 +131,11 @@ local function define_as(colour)
         seats = {
             {
                 role = "driver",
+                local_pos = { x = seat.x, y = seat.y, z = seat.z - origin_height },
+                exit_offset = { x = -doors, y = seat.y, z = 10 - origin_height },
+            },
+            { -- the copy of the player that is seen at the wheel (driver.luau)
+                role = "passenger",
                 local_pos = { x = seat.x, y = seat.y, z = seat.z - origin_height },
                 exit_offset = { x = -doors, y = seat.y, z = 10 - origin_height },
             },
@@ -294,12 +300,12 @@ end
 
 local COMPASS = { "north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest" }
 
-local function call_car(): boolean
+local function call_car(indoors): boolean
     if seated or search or build then
         return false
     end
     local world = current_world()
-    if world == 0 then
+    if world == 0 and indoors ~= 1 then
         tell("There is no room for the " .. CAR.name .. " in here.")
         return false
     end
@@ -477,9 +483,11 @@ local function set_seated(now)
         car.hint_until = clock + 10
         local _, ahead = Physics.axes(car.home_turn)
         view.yaw, view.pitch, view.turned, view.room = math.atan2(ahead.x, ahead.y), 0, 0, 1
+        Driver.sit(car.handle, 1)
         engine_sound = audio.attach_sound_to_ref({ asset = "assets/audio/engine.wav" }, PLAYER, 0.4, 0.7, 200, 3000, true)
     else
         demo = nil
+        Driver.leave()
         car.controls.brake, car.controls.handbrake = 1, true
         camera.clear_layer("drive")
         if engine_sound then
@@ -819,10 +827,13 @@ local function follow(centre, ahead, dt)
         view.yaw += off * pull
         view.pitch -= view.pitch * pull
     end
-    local pitch = 0.3 + view.pitch
-    local flat = math.cos(pitch) * settings.camera
+    local pitch, distance = 0.3 + view.pitch, settings.camera
+    if view.held then
+        view.yaw, pitch, distance = heading + view.held.yaw, view.held.tilt, view.held.distance
+    end
+    local flat = math.cos(pitch) * distance
     view.target = centre + vec(0, 0, 55)
-    view.back = vec(-math.sin(view.yaw) * flat, -math.cos(view.yaw) * flat, math.sin(pitch) * settings.camera)
+    view.back = vec(-math.sin(view.yaw) * flat, -math.cos(view.yaw) * flat, math.sin(pitch) * distance)
     car.shake = (car.shake or 0) * math.exp(-dt * 6)
     camera.set_layer_with_body(
         { name = "drive", priority = 50, weight = 1, mode = "override" },
@@ -973,6 +984,7 @@ local function show(dt)
         end
         local _, next_ahead, next_up = Physics.axes(turn)
         follow(pos - next_up * LIFT, next_ahead, dt)
+        Driver.pose(clock, CAR, centre, right, ahead, up, car.controls.angle or 0)
         dashboard()
     end
     draw_lines(dt)
@@ -993,6 +1005,7 @@ end
 local function load_car()
     drop_effects()
     drop_build()
+    Driver.tidy()
     menu_open = false
     car, demo, search = nil, nil, nil
     if seated then
@@ -1076,7 +1089,7 @@ function on_init()
         mod_interop.export_function(name)
     end
     mod_interop.on_interop_call(answer_station)
-    register("Spawn", {}, call_car)
+    register("Spawn", { "indoors" }, call_car) -- 1: also in an interior, for tests
     register("Enter", {}, function() -- from any distance, for tests
         return enter(true)
     end)
@@ -1095,6 +1108,14 @@ function on_init()
             throttle = clamp(throttle or 1, -1, 1), steer = clamp(steer or 0, -1, 1),
             left = seconds or 5, handbrake = (handbrake or 0) ~= 0,
         }
+        return true
+    end)
+    -- Dust_Look degrees tilt distance: hold the camera there, measured from behind the car, for tests.
+    register("Look", { "degrees", "tilt", "distance" }, function(degrees, tilt, distance)
+        if not seated then
+            return false
+        end
+        view.held = if degrees then { yaw = math.rad(degrees), tilt = math.rad(tilt or 0), distance = distance or settings.camera } else nil
         return true
     end)
     -- Dust_Status: one line in the log about the time since the last one, for tests.

@@ -297,6 +297,9 @@ def write_measurements(
         n = math.sqrt(sum(a * a for a in steering_axis))
         x, y, z = (a / n for a in steering_axis)
         lines.append(f"    steering_axis = {{ x = {x:.4f}, y = {y:.4f}, z = {z:.4f} }},")
+        x, y, z = parts[STEERING].pivot
+        w_lo, w_hi = parts[STEERING].bounds()
+        lines.append(f"    steering = {{ x = {x:.2f}, y = {y:.2f}, z = {z:.2f}, radius = {(w_hi[0] - w_lo[0]) / 2 - 1.1:.2f} }},")
     lines.append("}")
     with open(path, "w", encoding="utf-8", newline="\n") as fh:
         fh.write("\n".join(lines) + "\n")
