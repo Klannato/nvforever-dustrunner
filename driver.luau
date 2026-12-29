@@ -16,7 +16,8 @@ Driver.LEGS, Driver.FLOOR = 38, 12 -- how far the feet are in front of the hips,
 Driver.ANKLE = 5 -- how far an ankle is above the sole
 Driver.SINK = 4 -- and how far a wrist is below the rim
 Driver.STOOP = -3 -- how far the head is in front of the hips
-Driver.CROUCH = 20 -- the same, on a motorcycle
+Driver.CROUCH = 38 -- the same, on a motorcycle
+Driver.RESTS = 5 -- and the same as the sitting pose itself has it, before any of that
 local double = nil -- { ref, pose, worn, look_at }
 
 local function ask(name, on, args)
@@ -216,7 +217,7 @@ function Driver.hold(who, ref, car, centre, right, ahead, up, angle, stopped, st
     local unleaned, spine, head = Driver.lean(who, ref, hips, ahead, up, if car.grips then Driver.CROUCH else Driver.STOOP, if car.grips then 41 else 45)
     if car.grips then -- bent forward as well: undo the shortest turn from sitting up to that
         local level = vector.normalize(vec(ahead.x, ahead.y, 0))
-        local from, to = vector.normalize(level * Driver.STOOP + vec(0, 0, 45)), vector.normalize(head - spine)
+        local from, to = vector.normalize(level * Driver.RESTS + vec(0, 0, 45)), vector.normalize(head - spine)
         local lean = vector.cross(from, to)
         local sine, cosine = vector.magnitude(lean), vector.dot(from, to)
         lean = if sine > 0.001 then lean / sine else ahead
@@ -231,7 +232,7 @@ function Driver.hold(who, ref, car, centre, right, ahead, up, angle, stopped, st
         local head, way = place(wheel), right * axis.x + ahead * axis.y + up * axis.z
         local sine, cosine = math.sin(-angle), math.cos(angle)
         for i, side in { "left", "right" } do
-            local hand = head + turned(place(car.grips[i]) - head, way, sine, cosine) + up * 2
+            local hand = head + turned(place(car.grips[i]) - head, way, sine, cosine) + up * 2 + ahead * 3 + right * (if i == 1 then -3 else 3)
             local elbow = hand + right * (if i == 1 then -35 else 35) - ahead * 20 - up * 25
             reach(side .. "-arm", unleaned(hand), unleaned(elbow))
         end

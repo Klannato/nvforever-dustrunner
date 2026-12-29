@@ -228,14 +228,15 @@ def cradle():
 
 
 def bracket():
-    """Under a gun on the hood or a fender: a plate, a short post and a clamp."""
+    """Under a gun on the hood or a fender: a plate 17 below it, a post and a clamp. High enough for a gun's back end to stay
+    off a hood when it points up."""
     m = Model()
-    m.block("steel", (-8, -11, -12.5), (8, 11, -10.5))
-    m.turned("worn", (0, 0, 0), "z", [(-11, 5), (-8.5, 3.2), (-5, 3.2), (-4, 4.4), (-2.6, 4.4), (-2.6, 0.01)], 16)
+    m.block("steel", (-8, -11, -17), (8, 11, -15))
+    m.turned("worn", (0, 0, 0), "z", [(-15.5, 5.6), (-13.5, 5.2), (-11.5, 3.6), (-8.5, 3.2), (-5, 3.2), (-4, 4.4), (-2.6, 4.4), (-2.6, 0.01)], 16)
     for s in (-1, 1):
         m.block("steel", (min(s * 3.4, s * 4.8), -9, -3.4), (max(s * 3.4, s * 4.8), 9, 2.5))
         for y in (-8.5, 8.5):
-            m.turned("worn", (s * 6, y, -10.5), "z", [(0, 1.5), (0.8, 1.3), (1.1, 0.01)], 7)
+            m.turned("worn", (s * 6, y, -15), "z", [(0, 1.5), (0.8, 1.3), (1.1, 0.01)], 7)
     m.write("bracket")
 
 

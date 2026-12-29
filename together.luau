@@ -395,7 +395,7 @@ function Together.show(dt, world, feet, mine)
         copy.guns = copy.guns or Weapons.copy(new.front, new.turret)
         Weapons.show_copy(copy.guns, dt, origin, right, ahead, up, aim, new.spin, new.fired, copy.mate and copy.mate.ref)
         show_people(copy, dt, centre, origin, right, ahead, up, angle, aim, mine)
-        copy.lamp = tools.shine(copy.lamp, new.lights, centre, ahead, up)
+        copy.lamp = tools.shine(copy.lamp, new.lights, centre, ahead, up, copy, angle)
     end
 end
 

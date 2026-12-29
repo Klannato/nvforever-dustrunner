@@ -94,10 +94,16 @@ A vehicle with a `bed` in `car.luau` has room for a gunner (`gunner.luau`): the 
 fires the turret at enemies. With a `gunner_seat` and `gunner_grips` instead, as in the Dustrunner, they sit beside you. `bay` is
 room that is kept free behind the cage; nothing uses it yet.
 
+### Lit lamps
+
+A model may have a part named `shine`, and on two wheels, where that one turns with the fork, a `shine_tail`: glowing glass a hair in front of the lamps' own,
+drawn at a hundredth of its size until the lights are on. The engine (0.10.2) ignores glow pictures, so a lamp cannot light up by itself.
+
 ### Playing together
 
 In co-op everyone has their own vehicle and sees the others': the paint, wheels, guns, driver and gunner, shots and headlights
-(`together.luau`). All players need the same version. What it cannot do:
+(`together.luau`). All players need exactly the same version: with different files the game passes nothing on, and
+nobody sees the others' vehicles. What it cannot do:
 
 - Nobody can get into, bump into or open the trunk of someone else's.
 - The host's game decides who is hurt, so it fires a guest's shots. Kills count as the host's; the experience is shared by the game.
