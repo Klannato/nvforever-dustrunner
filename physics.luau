@@ -1,10 +1,12 @@
 -- How the car moves: suspension, tyres, engine, brakes and knocks against the world.
 --
--- NVForever 0.10.1 puts an invisible solid box (for V.A.T.S.) around every vehicle's
--- origin, and its built-in wheels and body climb that box into the sky. So the car's
--- origin is held LIFT units above its centre of mass, clear of the wheels; the body the
--- engine simulates is a small weight with no wheels; and everything that makes it a car
--- is worked out here and handed to the engine as one force and one torque a step.
+-- NVForever puts an invisible solid box (for V.A.T.S.) around every vehicle's origin, moves it
+-- once a frame, and lets the vehicle's own body collide with it: its built-in wheels climb that
+-- box into the sky, and on a slow frame a fast body runs into the box's side and is thrown.
+-- So the engine's body is not the car. The car is a place, a turn, a speed and a spin kept
+-- here and worked out once a frame; the engine's is a small weight without wheels that is
+-- pulled along after it (Physics.follow), and the model is drawn where the car is. The
+-- origin is held LIFT units above the centre of mass, clear of the ground.
 --
 -- Units: game units (70 to a metre) and seconds, forces per unit of mass. Car space is
 -- x right, y forward, z up from the centre of mass.
@@ -19,8 +21,10 @@ Physics = {
     STEP = 1 / 60, -- the engine's fixed physics step
     GRAVITY = 9.81 * 70,
     MASS = 20, -- what the engine is told; only the ratio of force to mass matters
+    LAG = 500, -- how far the engine's body may fall behind before the car has to wait for it
 }
 local STEP, GRAVITY = Physics.STEP, Physics.GRAVITY
+local MOST_X, MOST_Y, MOST_Z = 40, 82, 20 -- how far its box lets the engine's body move in one frame
 
 local SAG = 7.5 -- how far the springs settle under the car's weight
 local BUMP = 12 -- travel left above that before the bump stops
@@ -28,11 +32,16 @@ local TRAVEL = SAG + BUMP
 local SPRING = GRAVITY / (4 * SAG) -- each wheel carries a quarter
 local DAMPER = 0.55 * 2 * math.sqrt(4 * SPRING) / 4
 local ROLL_ARM = 0.6 -- below 1 leans less in corners than a real car would
+local BALANCE, STEADY = 170, 22 -- how hard a motorcycle keeps itself upright, and how calmly
 local HULL_FRICTION = 0.35
+local LEVEL = 12 -- how hard it levels itself in the air; a car that lands on its roof is no fun
+local BOOST = 640 -- how hard the boost pushes, against 420 of the engine at its best
+local BOOST_TOP = 1.4 -- and to how many times the top speed
 
 -- Filled in by Physics.setup.
 local wheels, hull = {}, {}
 local com_height, wheelbase = 0, 0
+local two_wheels, roll_arm = false, ROLL_ARM
 local inertia = ZERO
 local tune = { top_speed = 1500, power = 1, grip = 1 }
 
@@ -49,6 +58,10 @@ function Physics.setup(car, settings)
         }
     end
     wheelbase = car.wheels[1].y - car.wheels[3].y
+    -- A motorcycle rides here on two pairs of wheels, each close together, that it is kept
+    -- standing on; its lean is only in the picture (Physics.lean).
+    two_wheels = car.two_wheels or false
+    roll_arm = if two_wheels then 0.3 else ROLL_ARM
     local size = vec(hi.x - lo.x, hi.y - lo.y, hi.z - lo.z)
     local sq = size * size / 12
     inertia = vec(sq.y + sq.z, sq.x + sq.z, sq.x + sq.y)
@@ -72,6 +85,12 @@ function Physics.setup(car, settings)
     for _, x in { lo.x, hi.x } do
         for _, y in { lo.y * 0.75, 0, hi.y * 0.75 } do
             point(x, y, mid, 0, y)
+        end
+    end
+    -- Its belly, from above: a long car sinks onto a ledge between its axles.
+    for _, y in { car.wheels[3].y * 0.6, 0, car.wheels[1].y * 0.6 } do
+        for _, x in { lo.x * 0.5, hi.x * 0.5 } do
+            table.insert(hull, { at = vec(x, y, low), from = vec(x, y, mid + 10) })
         end
     end
 end
@@ -273,7 +292,10 @@ local function suspend(wheel, x, dt)
     if reach > TRAVEL then
         a += 6 * SPRING * (reach - TRAVEL)
     end
-    a = clamp(a, 0, 6 * GRAVITY)
+    -- A ledge can lift a wheel a long way in at once. The spring gives that back as it would
+    -- after being pressed in slowly, or it would throw the car on its back.
+    local most = (40 + 8 * math.min(reach, 1.5 * TRAVEL) - closing) / (give(touch, normal) * dt)
+    a = clamp(a, 0, math.max(0, math.min(most, 6 * GRAVITY)))
     wheel.on, wheel.load, wheel.touch, wheel.normal = true, a * dt, touch, normal
     return touch, normal * wheel.load
 end
@@ -285,7 +307,7 @@ local function roll(wheel, drive, dt)
         return
     end
     local n, arm = wheel.normal, wheel.touch
-    arm -= U * (dot(arm, U) * (1 - ROLL_ARM))
+    arm -= U * (dot(arm, U) * (1 - roll_arm))
     local steer = if wheel.front then drive.angle else 0
     local along = F * math.cos(steer) + R * math.sin(steer)
     along = vector.normalize(along - n * dot(along, n))
@@ -347,16 +369,24 @@ local function knock(x, dt)
     return hardest, where, face
 end
 
---- Work out `steps` engine steps from the engine's state. Returns the force and torque that
---- make them happen, and what the driver should see and feel.
-function Physics.drive(state, controls, steps)
-    local q = state.rot
+--- A car standing still at a pose (its origin and turn).
+function Physics.stand(pos, turn)
+    local _, _, up = axes(turn)
+    return { x = pos - up * Physics.LIFT, q = turn, v = ZERO, w = ZERO }
+end
+
+--- Its origin.
+function Physics.origin(body)
+    local _, _, up = axes(body.q)
+    return body.x + up * Physics.LIFT
+end
+
+--- Move the car on by `span` seconds. Returns what the driver should see and feel.
+function Physics.drive(body, controls, span)
+    span = math.min(span, 0.1)
+    local x, q = body.x, body.q
     R, F, U = axes(q)
-    local x = vec(state.pos.x, state.pos.y, state.pos.z) - U * Physics.LIFT
-    v = vec(state.linear_vel.x, state.linear_vel.y, state.linear_vel.z)
-    w = vec(state.angular_vel.x, state.angular_vel.y, state.angular_vel.z)
-    local v0, w0 = v, w
-    local span = steps * STEP
+    v, w = body.v, body.w
     look_around(x, v, R, F, U, span)
 
     local forward = dot(v, F)
@@ -367,17 +397,18 @@ function Physics.drive(state, controls, steps)
     controls.angle = clamp(controls.steer * most, (controls.angle or 0) - change, (controls.angle or 0) + change)
 
     local drive = { angle = controls.angle, handbrake = controls.handbrake, brake = controls.brake, push = 0, drag = 25 }
+    local boost_top = tune.top_speed * BOOST_TOP
     if controls.throttle ~= 0 then
         local top = if controls.throttle > 0 then tune.top_speed else tune.top_speed * 0.3
         local pull = tune.power * 420 * math.min(1, 620 / math.max(speed, 1))
         local ease = clamp((top - forward * math.sign(controls.throttle)) / (0.12 * top), 0, 1)
         drive.push = controls.throttle * pull * ease
-        drive.drag = 0
+        drive.drag = if forward > top and not controls.boost then 80 else 0 -- back down after a boost
     elseif speed > 20 then
         drive.drag = 90 -- the engine holding back
     end
 
-    local parts = math.max(1, math.min(16, steps * 2))
+    local parts = clamp(math.ceil(span * 120 - 0.01), 1, 12)
     local dt = span / parts
     local hardest, where, face = 0, nil, nil
     for part = 1, parts do
@@ -388,37 +419,107 @@ function Physics.drive(state, controls, steps)
         push_together(1, 4, suspend, x, dt)
         push_together(1, 2, roll, drive, dt)
         push_together(3, 4, roll, drive, dt)
+        local down, ground = 0, ZERO
+        for _, wheel in ipairs(wheels) do
+            if wheel.on then
+                down += 1
+                ground += wheel.normal
+            end
+        end
+        if two_wheels and U.z > -0.3 then
+            local want = if down > 0 then vector.normalize(ground) else UP
+            w += F * ((dot(cross(U, want), F) * BALANCE - dot(w, F) * STEADY) * dt)
+        end
+        if controls.boost then -- a push on the body, not through the tyres
+            local ease = clamp((boost_top - dot(v, F)) / (0.1 * boost_top), 0, 1)
+            v += F * (BOOST * ease * (if down >= 2 then 1 else 0.2) * dt)
+        end
         for _ = 1, 2 do
             local hit, at, n = knock(x, dt)
             if hit > hardest then
                 hardest, where, face = hit, at, n
             end
         end
-        w *= 1 - 0.6 * dt
+        if down <= 2 and U.z > -0.3 then -- off the ground, or about to roll: come down on the wheels
+            w += cross(U, UP) * (LEVEL * dt)
+            w *= 1 - 2.4 * dt
+        else
+            w *= 1 - 0.6 * dt
+        end
         x += v * dt
         q = turned_by(q, w, dt)
     end
 
-    -- The engine moves its box once a frame; never let the body inside it reach a side.
-    local most_moved = math.max(math.abs(v.x) / 42, math.abs(v.y) / 84, math.abs(v.z) / 22) * span
-    if most_moved > 1 then
-        v /= most_moved
+    local flat = length(vec(v.x, v.y, 0))
+    if controls.limit and flat > controls.limit then
+        local part = controls.limit / flat
+        v = vec(v.x * part, v.y * part, v.z)
     end
+    body.x, body.q, body.v, body.w = x, q, v, w
     local on, slip = 0, 0
     for _, wheel in ipairs(wheels) do
         on += if wheel.on then 1 else 0
         slip = math.max(slip, wheel.slip)
     end
     return {
-        dv = v - v0 + UP * (GRAVITY * span), -- the engine adds gravity itself
-        dw = w - w0,
         speed = forward, on = on, slip = slip, upright = U.z,
         knock = hardest, knock_at = where, knock_face = face,
     }
 end
 
---- Hold the car at a pose (its origin and turn), however far it is pushed.
-function Physics.hold(state, pos, rot, steps)
+--- Carry the car towards a pose (its origin and turn). Returns how far it still has to go.
+function Physics.carry(body, pos, turn, dt)
+    local _, _, up = axes(turn)
+    local away = pos - up * Physics.LIFT - body.x
+    local far = length(away)
+    body.x += away * math.min(1, math.max(3 * dt, if far > 0 then math.min(1500, 600 + far) * dt / far else 1) )
+    local a, b, near = body.q, turn, 1 - math.exp(-6 * dt)
+    local far_part = if a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w < 0 then -near else near
+    local x, y = a.x * (1 - near) + b.x * far_part, a.y * (1 - near) + b.y * far_part
+    local z, s = a.z * (1 - near) + b.z * far_part, a.w * (1 - near) + b.w * far_part
+    local n = 1 / math.sqrt(x * x + y * y + z * z + s * s)
+    body.q = { x = x * n, y = y * n, z = z * n, w = s * n }
+    body.v, body.w = ZERO, ZERO
+    return length(pos - Physics.origin(body))
+end
+
+--- How many steps the engine will take in this frame of `dt` seconds, or nil when the last push
+--- is still waiting for one. `f` is a table to keep between frames.
+---
+--- The engine moves things in whole steps and does not say how far it is into the next one, but
+--- how far the body went shows how many it took, and every frame that narrows it down.
+function Physics.count_steps(f, state, dt): number?
+    local now = vec(state.pos.x, state.pos.y, state.pos.z)
+    if not f.at then
+        f.at, f.least, f.most = now, 0, STEP
+    else
+        local moved, each = length(now - f.at), length(f.speed or ZERO) * STEP
+        local took = f.steps
+        if moved < 0.0001 then
+            took = 0
+        elseif each > 2 and moved < 40 then
+            took = math.floor(moved / each + 0.5)
+        end
+        f.least, f.most = math.max(0, f.least + f.dt - took * STEP), math.min(STEP, f.most + f.dt - took * STEP)
+        if f.least > f.most then
+            f.least, f.most = 0, STEP
+        end
+        f.at = now
+        if took > 0 then
+            f.waiting = false
+        end
+    end
+    f.dt, f.speed = dt, vec(state.linear_vel.x, state.linear_vel.y, state.linear_vel.z)
+    f.steps = math.floor(((f.least + f.most) / 2 + dt) / STEP)
+    if f.waiting or f.steps == 0 then
+        return nil
+    end
+    return f.steps
+end
+
+--- Pull the engine's body to a pose in the next `steps` of its steps, as far as its box lets
+--- it move in one frame. Returns the changes of speed and spin that do it and how far off it is.
+function Physics.follow(f, state, pos, rot, steps)
     local span = steps * STEP
     local _, _, up = axes(state.rot)
     local _, _, want_up = axes(rot)
@@ -432,53 +533,15 @@ function Physics.hold(state, pos, rot, steps)
     local z = -a.w * b.z - a.x * b.y + a.y * b.x + a.z * b.w
     local c = a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z
     local turn = vec(x, y, z) * (if c < 0 then -2 else 2)
-    local rate = 0.25 / span
-    local go = away * rate
-    -- Unhurried when it is close enough to be seen moving. While a loading screen is up the
-    -- engine lets the car fall without asking the mod, and then it has a long way back.
-    if length(go) > 600 and length(away) < 400 then
-        go = vector.normalize(go) * 600
-    end
-    return { dv = go - v_now + UP * (GRAVITY * span), dw = turn * rate - w_now }
+    local go = away * 0.8
+    go = vec(clamp(go.x, -MOST_X, MOST_X), clamp(go.y, -MOST_Y, MOST_Y), clamp(go.z, -MOST_Z, MOST_Z)) / span
+    f.waiting, f.speed = true, go
+    return { dv = go - v_now + UP * (GRAVITY * STEP), dw = turn * (0.5 / span) - w_now }, length(away)
 end
 
---- Where to draw the car at this frame's own moment, as an origin and a turn. The engine moves
---- it in whole steps and draws it where the last one left it, so frames that fall between
---- steps would show it standing still and then jumping, further the faster it goes. `g` is a
---- table to keep between frames.
----
---- The engine does not say how far it is into the next step, but every frame narrows it down:
---- with a step it was at least a whole one, without a step it was less.
-function Physics.glide(g, state, dt)
-    local x, q = vec(state.pos.x, state.pos.y, state.pos.z), state.rot
-    if not g.to or length(x - g.to) > 400 then -- new, or put somewhere else
-        g.from, g.to, g.from_turn, g.to_turn, g.steps, g.least, g.most = x, x, q, q, 1, 0, STEP
-        return x, q
-    end
-    g.least += dt
-    g.most += dt
-    local last = g.to_turn
-    if x ~= g.to or q.x ~= last.x or q.y ~= last.y or q.z ~= last.z or q.w ~= last.w then
-        local fewest, most = math.max(1, math.floor(g.least / STEP)), math.max(1, math.floor(g.most / STEP))
-        local speed = length(vec(state.linear_vel.x, state.linear_vel.y, state.linear_vel.z))
-        local steps = clamp(math.floor(length(x - g.to) / math.max(speed * STEP, 0.01) + 0.5), fewest, most)
-        g.least -= steps * STEP
-        g.most -= steps * STEP
-        g.from, g.from_turn, g.to, g.to_turn, g.steps = g.to, last, x, q, steps
-    elseif g.least >= STEP then -- at rest
-        g.from, g.from_turn = g.to, last
-    end
-    g.least, g.most = math.max(g.least, 0), math.min(g.most, STEP)
-    if g.least > g.most then
-        g.least, g.most = 0, STEP
-    end
-    local part = (g.steps - 1 + (g.least + g.most) / 2 / STEP) / g.steps
-    local a, b = g.from_turn, g.to_turn
-    local far = if a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w < 0 then -part else part
-    local near = 1 - part
-    local tx, ty, tz, tw = a.x * near + b.x * far, a.y * near + b.y * far, a.z * near + b.z * far, a.w * near + b.w * far
-    local n = 1 / math.sqrt(tx * tx + ty * ty + tz * tz + tw * tw)
-    return g.from + (g.to - g.from) * part, { x = tx * n, y = ty * n, z = tz * n, w = tw * n }
+--- The fastest the engine's body can go in the direction of `speed` with frames of `dt` seconds.
+function Physics.keeps_up(speed, dt): number
+    return length(speed) / math.max(math.abs(speed.x) * dt / MOST_X, math.abs(speed.y) * dt / MOST_Y, 0.001)
 end
 
 --- What moves something from the engine's pose of the car to another: an offset and a turn, in
@@ -495,7 +558,30 @@ function Physics.between(state, pos, turn)
     }
 end
 
---- Hand a step's changes of speed and spin to the engine.
+--- How a motorcycle is drawn: its way up, after `last`, for the car standing at `turn`. In a bend
+--- it leans until its weight and the push of the bend pass through the tyres; at rest it leans on
+--- its stand, on the left.
+function Physics.lean(last, turn, speed, spin, riding, dt)
+    local r, f, u = axes(turn)
+    local want = u
+    if u.z > 0.4 then
+        local angle
+        if riding then
+            want = vector.normalize(UP - f * f.z)
+            angle = clamp(-math.atan(speed * spin.z / GRAVITY), -0.62, 0.62)
+            if math.abs(speed) < 30 then
+                angle -= 0.06 -- a foot down
+            end
+        else
+            angle = -0.15
+        end
+        want = want * math.cos(angle) + cross(f, want) * math.sin(angle)
+    end
+    local up = (last or want) + (want - (last or want)) * (1 - math.exp(-9 * dt))
+    return vector.normalize(up - f * dot(up, f))
+end
+
+--- Hand changes of speed and spin to the engine's body.
 function Physics.apply(handle, change)
     local force = change.dv * (Physics.MASS / 70 / STEP)
     local torque = change.dw / STEP -- the engine's body has an inertia of 1 kg m2 every way

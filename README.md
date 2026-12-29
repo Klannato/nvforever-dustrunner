@@ -26,7 +26,7 @@ in this order:
 dustrunner=1
 
 [CodeModPermissions]
-dustrunner=audio.play, config, events, game.read, game.write, input.bind, save, script.functions, ui, ui.overlay, vehicles.control, vfx.draw
+dustrunner=audio.play, config, events, game.read, game.write, input.bind, interop.export, save, script.functions, ui, ui.overlay, vehicles.control, vfx.draw
 ```
 
 ## Driving
@@ -39,6 +39,7 @@ dustrunner=audio.play, config, events, game.read, game.write, input.bind, save, 
 | S | LT | brakes, then reverses |
 | A D | left stick | steers |
 | Space | A | handbrake |
+| Shift | left stick click | boost: hold the key, or click once. 3 seconds of it, full again after 8 |
 | L | D-pad left | headlights |
 | G | X | trunk (T is the game's Wait key) |
 
@@ -47,7 +48,7 @@ left on its side or roof is lifted and set on its wheels again. The car and its
 trunk are kept in your saves.
 
 **Settings → Code Mods → Dustrunner** has the top speed, engine power, grip,
-camera distance, km/h, every key and every controller button.
+camera distance, km/h, the trunk limit, every key and every controller button.
 
 ### On a controller
 
@@ -62,17 +63,62 @@ camera distance, km/h, every key and every controller button.
 - While you sit in the car, or its prompt is on screen, those buttons do not also do what
   the game uses them for. D-pad down on foot does: whatever is on that hotkey is used too.
 
+### On the screen
+
+The mod draws its prompts and speed itself, in the only font a code mod has. A companion HUD mod can draw
+them in the game's font instead: the two talk through the unused game global `PortableTurretDamage`, as
+described above `SIGNAL` in `main.luau`. While the crosshair is on something to use or loot, that mod says so
+and the car leaves its buttons alone. With any button changed from its default, the car draws the text itself.
+
+### Paint and vehicle stations
+
+The car comes in sixteen colours, plain or with racing stripes, flames, an army star or a raider's patchwork, road-worn or
+rusted out. Called with its key it is rust, or whatever look it already has. The others are for vehicle station mods: another
+code mod can have the car built on a spot in a look through `mod_interop`; the calls are described in `main.luau`
+under "vehicle stations". With such a mod installed the call key stops working, unless *call_anywhere* is on.
+`Dust_Paint <look>` in the console repaints the car standing there, for testing.
+
+Colour, pattern and dirt are three layers in the same place (`vehicle-tools/layers.py`). All 160 looks share the shape and the
+pictures in `assets/paint`; each has a small `.gltf` that says which of them to use and how to dye them.
+
+### Weapons
+
+The Dustrunner has room for a weapon on its hood or fenders and a turret on its roof cage, but the gun models are not part of this
+repository, so without them nothing is shown there. The code is here for every vehicle (`weapons.luau`): LB (left mouse) fires the front
+weapon, RB (right mouse) the turret, which follows the camera; with only one fitted, either does. A vehicle takes the
+weapons it has `mounts` for in `car.luau`. Machine guns, launchers and small turrets fire
+the game's own ammo from the shared trunk; only energy weapons need none, and they overheat instead. What the guns sit on is
+made by `vehicle-tools/build_mounts.py`. A vehicle that carries guns brings their models itself, in `assets/mounts`.
+
+A vehicle with a `bed` in `car.luau` has room for a gunner (`gunner.luau`): the nearest companion who can hold a gun gets on with you and
+fires the turret at enemies. With a `gunner_seat` and `gunner_grips` instead, as in the Dustrunner, they sit beside you. `bay` is
+room that is kept free behind the cage; nothing uses it yet.
+
+### Playing together
+
+In co-op everyone has their own vehicle and sees the others': the paint, wheels, guns, driver and gunner, shots and headlights
+(`together.luau`). All players need the same version. What it cannot do:
+
+- Nobody can get into, bump into or open the trunk of someone else's.
+- The host's game decides who is hurt, so it fires a guest's shots. Kills count as the host's; the experience is shared by the game.
+- A guest's gunner is not seen by the others. With three or more players, neither is a guest at the wheel.
+- In co-op your own body is kept below the ground while you drive as the host, or it would stand through the roof in the others' games.
+
 ### Good to know
 
 - **Get out before you fast-travel.** The engine keeps the driver in the seat, so
   a trip that starts there ends with you and the car back where it last stood.
-- **Calling a car that has things in its trunk empties it.** The first press only
-  warns; press B again to go ahead.
-- There is no visible driver: the engine hides the player's body in a vehicle.
+- **All vehicles share one trunk**, so nothing is lost when a car is replaced or swapped for another. It is a
+  box in your own save (an unused one of the game's), so weapons keep their condition and mods.
+- **The trunk has no weight limit.** `trunk_limit` in the settings sets one for Hardcore mode: with more
+  pounds than that inside, the vehicle only crawls and cannot boost. This needs the HUD mod, which does the weighing.
+- A car from a save made before version 1.6.0 opens its old trunk once more, with a message, to be emptied.
+- **You see yourself at the wheel**, in what you are wearing. The engine hides the player's own body in a
+  vehicle, so the one you see is a copy that exists only while you drive (`driver.luau`). It holds no weapon.
 - People are not solid to it. You drive through them, unharmed.
 - The keys do nothing while another window is in front of the game.
-- **Leave the game's Physics rate at 60**, its default. The car's own physics counts
-  on 60 steps a second; at 120 it is slow and wanders off its line.
+- **Leave the game's Physics rate at 60**, its default. The mod counts the engine's steps to
+  keep its hidden body near the car.
 
 ## Your own model
 
@@ -128,18 +174,33 @@ It checks names, pivots and the engine's limits (16 MB, 200,000 vertices, 256
 parts, 32 textures of 2048). Copy this folder, give it its own `id`,
 `name` and `function-prefix` in `codemod.toml`, and put the same id and prefix
 and the hub positions that `glb.py` printed into `car.luau`.
+Take `"colours.luau"` out of `scripts` in `codemod.toml`: it lists the Dustrunner's own looks.
+For the driver, `seat` in `car.luau` is where the hips go and `steering` is the wheel's middle and radius.
+`exhausts` are the places the boost's flames come out of; `add_flames` in `vehicle-tools/glb.py` puts them in a model.
 
-`python3 vehicle-tools/build_dustrunner.py` builds the Dustrunner itself, sound
-included; everything in it is made by that script and is under this
-repository's licence.
+### A motorcycle
+
+With `two_wheels = true` in `car.luau` the same code rides on two wheels. The model then has `wheel_f` and `wheel_r`
+in its middle, `steering_wheel` is everything that turns with the handlebars (its origin on the axis they turn about),
+and `stand` is the side stand. `grips` and `pegs` are where the rider's hands and feet go, left first. The physics
+stands on two close pairs of wheels and is kept upright; the lean into a bend is worked out for the picture
+(`Physics.lean`). `wheels` names each of the two parts twice, left and right of the middle.
+
+The Dustrunner is a buggy for two. Its shapes were made with a script that is not in this repository, and painted by `vehicle-tools`; nothing in it
+is the game's, and it is under this repository's licence. `python3 vehicle-tools/build_dustrunner.py` makes the engine and boost
+sounds; with `--first-model` it also puts back the one-seater of earlier versions, over the model that is there (needs numpy and
+Pillow).
 
 ## Handling
 
-`physics.luau` works out springs, tyres, engine and knocks itself, 120 times a
-second, and hands the engine one push a step. Change numbers there, then:
+`physics.luau` works out springs, tyres, engine, boost and knocks itself, 120 times a
+second, and keeps the car's place and speed itself too. The engine puts an unseen solid box
+around every vehicle that a fast car runs into on a slow frame, so the engine's own body is
+only a small weight that is pulled along after the car, and the model is drawn where the car
+really is. Change numbers there, then:
 
 ```bash
-python3 vehicle-tools/simulate.py                    # 40 driving tests in a few seconds, no game
+python3 vehicle-tools/simulate.py                    # driving tests in a few seconds, no game
 python3 -m nvts run --layer vehicle                  # seven tests in the game
 ```
 
@@ -156,14 +217,17 @@ These console functions exist for tests (a converted car has its own prefix):
 | `Dust_Spawn` | the same as B |
 | `Dust_Enter`, `Dust_Exit` | get in from any distance, get out |
 | `Dust_Drive <throttle> <steer> <seconds> [handbrake]` | drives by itself |
+| `Dust_Boost <seconds>` | boosts for as long, while something else drives |
 | `Dust_Lights`, `Dust_Trunk` | the same as L and G |
 | `Dust_Status` | logs what the car did since the last call |
+| `Dust_Look <degrees> <tilt> <distance>` | holds the camera there, for pictures; without numbers it lets go |
+| `Dust_Spawn 1` | also works indoors, for a test room. The engine stops drawing cars indoors after any change of cell |
 
 ```
-codemod[dustrunner]: dustrunner: status loose seated=1 travelled=57m speed=37kmh top=49kmh wheels=4 upright=1.00 clearance=2 highest=70 knocks=0 at=-62975,-76342,5407
+codemod[dustrunner]: dustrunner: status loose seated=1 lag=0 boost=100% travelled=57m speed=37kmh top=49kmh wheels=4 upright=1.00 clearance=2 highest=70 knocks=0 at=-62975,-76342,5407
 ```
 
-`wheels` is how many touch the ground, `highest` the greatest height above it in
+`lag` is how far the engine's body is behind the car, `wheels` how many touch the ground, `highest` the greatest height above it in
 game units. Check those numbers, not only a screenshot: the upstream buggy
 passes `exit_ok`, `no_errors` and "the picture exists" while it climbs into the
 sky. `cases/vehicles.json` shows how:

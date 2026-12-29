@@ -3,11 +3,10 @@
 --   python vehicle-tools/simulate.py          (needs the `luau` command; see README.md)
 --
 -- The runner puts car.luau and physics.luau in front of this file. World below stands in
--- for the engine: gravity, whole 1/60 s steps, a one-frame-old state, and forces that act
--- on the next step only.
+-- for the engine's rays and its frames.
 
 local vec, dot, length = vector.create, vector.dot, vector.magnitude
-local STEP, LIFT = Physics.STEP, Physics.LIFT
+local STEP = Physics.STEP
 
 local ground -- (x, y) -> height
 local walls = {} -- { point, normal } planes that rays also hit
@@ -71,12 +70,12 @@ local function world(options)
     Physics.setup(CAR, { top_speed = options.top_speed or 1720, power = 1, grip = 1 })
     local at = options.at or vec(0, 0, 0)
     local normal = ground_normal(at.x, at.y)
-    local pos, turn = Physics.rest_pose(vec(at.x, at.y, ground(at.x, at.y) + (options.drop or 0)), options.up or normal, vec(0, 1, 0))
-    local _, _, up = Physics.axes(turn)
+    local body = Physics.stand(Physics.rest_pose(vec(at.x, at.y, ground(at.x, at.y) + (options.drop or 0)), options.up or normal, vec(0, 1, 0)))
+    body.v = options.v or body.v
     return setmetatable({
-        x = pos - up * LIFT, q = turn, v = options.v or vec(0, 0, 0), w = vec(0, 0, 0),
+        body = body, x = body.x, q = body.q, v = body.v, w = body.w,
         controls = { throttle = 0, steer = 0, brake = 0, handbrake = false },
-        fps = options.fps or 60, owed = 0, carry = 0, force = vec(0, 0, 0), torque = vec(0, 0, 0), time = 0, max_z = -1e9, shake = 0,
+        fps = options.fps or 60, time = 0, max_z = -1e9,
     }, World)
 end
 
@@ -84,49 +83,18 @@ local function record(v)
     return { x = v.x, y = v.y, z = v.z }
 end
 
-function World:state()
-    local _, _, up = Physics.axes(self.q)
-    return { pos = record(self.x + up * LIFT), rot = self.q, linear_vel = record(self.v), angular_vel = record(self.w) }
-end
-
---- The engine's part of a frame: whole steps, the script's push in the first of them.
-function World:step()
-    self.v += self.force - vec(0, 0, Physics.GRAVITY * STEP)
-    self.w += self.torque
-    self.force, self.torque = vec(0, 0, 0), vec(0, 0, 0)
-    self.x += self.v * STEP
-    local w, q = self.w * (STEP / 2), self.q
-    local x = q.x + w.x * q.w + w.y * q.z - w.z * q.y
-    local y = q.y + w.y * q.w + w.z * q.x - w.x * q.z
-    local z = q.z + w.z * q.w + w.x * q.y - w.y * q.x
-    local s = q.w - w.x * q.x - w.y * q.y - w.z * q.z
-    local n = 1 / math.sqrt(x * x + y * y + z * z + s * s)
-    self.q = { x = x * n, y = y * n, z = z * n, w = s * n }
-end
-
 function World:run(seconds, each)
     for i = 1, math.floor(seconds * self.fps + 0.5) do
         local dt = 1 / self.fps * (1 + (self.uneven or 0) * math.sin(i * 2.4))
         self.dt = dt
-        -- the script's tick, with the state the last frame left
-        self.carry += dt
-        if self.moved ~= false or self.carry >= STEP then
-            local steps = math.clamp(math.floor(self.carry / STEP + 0.5), 1, 8)
-            self.carry = math.clamp(self.carry - steps * STEP, -STEP, STEP)
-            local out = if self.anchor then Physics.hold(self:state(), self.anchor, self.anchor_turn, steps) else Physics.drive(self:state(), self.controls, steps)
-            self.force += out.dv
-            self.torque += out.dw
-            self.out = out
+        if self.anchor then
+            Physics.carry(self.body, self.anchor, self.anchor_turn, dt)
+        else
+            self.out = Physics.drive(self.body, self.controls, dt)
         end
-        self.owed += dt
-        self.moved = false
-        while self.owed >= STEP - 1e-9 do
-            self.owed -= STEP
-            self:step()
-            self.moved = true
-        end
+        self.x, self.q, self.v, self.w = self.body.x, self.body.q, self.body.v, self.body.w
         self.time += dt
-        self.max_z = math.max(self.max_z, self.x.z - ground(self.x.x, self.x.y) - Physics.com_height())
+        self.max_z = math.max(self.max_z, self:clearance())
         if each then each(self) end
     end
     return self
@@ -188,33 +156,61 @@ for _, fps in FPS do
     end)
 end
 
+-- The engine's own body: whole 1/60 s steps, a push that acts on the next one only.
 for _, fps in { 24, 45, 60, 97, 144, 240 } do
-    test(`is drawn without shaking at {fps} fps`, function(check)
+    test(`the engine's body keeps up at {fps} fps`, function(check)
         local w = world({ fps = fps, v = vec(0, 1500, 0), top_speed = 1500 })
         w.uneven = 0.2
         w.controls.throttle = 1
-        w:run(1)
-        local glide, last, worst, behind = {}, nil, 0, 0
-        w:run(0.5, function(s) last = Physics.glide(glide, s:state(), s.dt) end)
-        w:run(3, function(s)
-            local now = Physics.glide(glide, s:state(), s.dt)
-            worst = math.max(worst, math.abs(now.y - last.y - s.v.y * s.dt))
-            behind = math.max(behind, (s.x.y - now.y) / (s.v.y * STEP))
-            last = now
+        local at = Physics.origin(w.body)
+        local state = { pos = record(at), rot = w.q, linear_vel = record(vec(0, 0, 0)), angular_vel = record(vec(0, 0, 0)) }
+        local f, owed, worst = {}, 0, 0
+        w:run(6, function(s)
+            local v = vec(state.linear_vel.x, state.linear_vel.y, state.linear_vel.z)
+            local steps = Physics.count_steps(f, state, s.dt)
+            local push = vec(0, 0, 0)
+            if steps then
+                local change, lag = Physics.follow(f, state, Physics.origin(s.body), s.q, steps)
+                push = change.dv
+                if s.time > 2 then
+                    worst = math.max(worst, lag)
+                end
+            end
+            v += push
+            owed += s.dt
+            while owed >= STEP - 1e-9 do
+                owed -= STEP
+                v -= vec(0, 0, Physics.GRAVITY * STEP)
+                at += v * STEP
+            end
+            state.pos, state.linear_vel = record(at), record(v)
         end)
-        check(worst < 1.5, "jumps by %.1f units", worst)
-        check(behind < 1.1, "is drawn %.1f steps late", behind)
+        check(worst < Physics.LAG, "falls %.0f units behind", worst)
     end)
 end
 
-test("is drawn where it is, turned as it is, once it stands", function(check)
-    local w = world({ fps = 144, v = vec(0, 300, 0) })
-    w.controls.brake, w.controls.steer = 1, 1
-    local glide, pos, turn = {}, nil, nil
-    w:run(4, function(s) pos, turn = Physics.glide(glide, s:state(), s.dt) end)
-    local off, by = Physics.between(w:state(), pos, turn)
-    check(length(off) < 0.1 and math.abs(by.w) > 0.99999, "%.2f units off, turned to %.5f", length(off), by.w)
+test("the boost goes past the top speed, and back down after it", function(check)
+    local w = world({ v = vec(0, 1000, 0), top_speed = 1000 })
+    w.controls.throttle, w.controls.boost = 1, true
+    w:run(3)
+    check(w.v.y > 1250 and w.v.y < 1420, "%.0f units/s with it", w.v.y)
+    w.controls.boost = false
+    w:run(6)
+    check(w.v.y < 1050, "still %.0f units/s without it", w.v.y)
 end)
+
+if CAR.two_wheels then
+    test("leans into a bend, and on its stand", function(check)
+        local w = world({ v = vec(0, 900, 0), top_speed = 900 })
+        w.controls.throttle, w.controls.steer = 1, 1
+        local up = nil
+        w:run(1.5, function(s) up = Physics.lean(up, s.q, s.out.speed, s.w, true, s.dt) end)
+        local right = Physics.axes(w.q)
+        check(dot(up, right) > 0.35, "leans %.2f into it", dot(up, right))
+        for _ = 1, 120 do up = Physics.lean(up, w.q, 0, vec(0, 0, 0), false, 1 / 60) end
+        check(near(dot(up, right), -0.15, 0.03), "stands at %.2f", dot(up, right))
+    end)
+end
 
 test("moving the model to another pose puts it there", function(check)
     local q = Physics.turn(Physics.axes({ x = 0.1, y = 0.2, z = 0.3, w = math.sqrt(1 - 0.14) }))
@@ -346,7 +342,7 @@ test("holds a pose, and comes back to it", function(check)
     local w = world({ drop = 100 })
     w.anchor, w.anchor_turn = Physics.rest_pose(vec(50, 60, 0), vec(0, 0, 1), vec(1, 1, 0))
     w:run(3)
-    local s = w:state()
+    local s = { pos = Physics.origin(w.body), rot = w.q }
     check(length(w.anchor - vec(s.pos.x, s.pos.y, s.pos.z)) < 0.5, "ended %.1f units away", length(w.anchor - vec(s.pos.x, s.pos.y, s.pos.z)))
     check(math.abs(s.rot.x * w.anchor_turn.x + s.rot.y * w.anchor_turn.y + s.rot.z * w.anchor_turn.z + s.rot.w * w.anchor_turn.w) > 0.9999, "is turned the wrong way")
 end)

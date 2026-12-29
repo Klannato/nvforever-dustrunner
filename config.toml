@@ -26,10 +26,22 @@ min = 180.0
 max = 700.0
 description = "How far the chase camera sits behind the car, in game units."
 
+[trunk_limit]
+type = "float"
+default = 0.0
+min = 0.0
+max = 2000.0
+description = "In Hardcore mode: how many pounds the trunk holds before the vehicle can only crawl. 0 is no limit. Needs the HUD mod. A limit set in a vehicle station mod, such as Catch-A-Ride, comes first."
+
 [metric]
 type = "bool"
 default = false
 description = "Show the speed in km/h instead of mph."
+
+[call_anywhere]
+type = "bool"
+default = false
+description = "For testing: the call key works anywhere even when a vehicle station mod, such as Catch-A-Ride, is installed."
 
 [key_call]
 type = "text"
@@ -56,6 +68,21 @@ type = "text"
 default = "Space"
 description = "Handbrake."
 
+[key_boost]
+type = "text"
+default = "LShift"
+description = "Hold for the boost: about 3 seconds of it, which come back in about 8."
+
+[key_front]
+type = "text"
+default = "MouseLeft"
+description = "Fires the front weapon. With only one weapon fitted, either button fires it."
+
+[key_turret]
+type = "text"
+default = "MouseRight"
+description = "Fires the turret, which follows the camera."
+
 [pad_drive]
 type = "text"
 default = "PadY"
@@ -76,6 +103,11 @@ type = "text"
 default = "PadA"
 description = "Controller handbrake."
 
+[pad_boost]
+type = "text"
+default = "PadL3"
+description = "Controller button for the boost. Hold it, or click it once and it lasts until it is used up, you brake or you click again."
+
 [pad_call]
 type = "text"
 default = "PadDpadDown"
@@ -90,3 +122,13 @@ description = "Controller button that opens the trunk."
 type = "text"
 default = "PadDpadLeft"
 description = "Controller button that switches the headlights."
+
+[pad_front]
+type = "text"
+default = "PadLB"
+description = "Controller button that fires the front weapon."
+
+[pad_turret]
+type = "text"
+default = "PadRB"
+description = "Controller button that fires the turret."
