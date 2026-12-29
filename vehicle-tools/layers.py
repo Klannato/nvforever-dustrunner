@@ -35,7 +35,10 @@ COLOURS = {
     "blue": ("Atomic Blue", "2f5f78", "2f5f78", "5a231c"), "black": ("Highwayman Black", "17181b", "8a1c14", "6a1a14"),
     "red": ("Nuka Red", "7a1a16", "7a1a16", "8c7a5c"), "cream": ("Desert Cream", "b9ab88", "6a1f18", "5a231c"),
     "teal": ("Diner Teal", "3d7a72", "3d7a72", "8c7a5c"), "grey": ("Primer Grey", "5b5a55", "2a2826", "3a2a22"),
-    "mustard": ("Mustard", "a8842c", "3a3630", "4a3020"),
+    "mustard": ("Mustard", "a8842c", "3a3630", "4a3020"), "white": ("Bone White", "d6d2c4", "6a1f18", "5a231c"),
+    "orange": ("Sunset Orange", "cf5c10", "3a3630", "4a3020"), "pink": ("Bubblegum Pink", "c4707f", "b9ab88", "6a1f18"),
+    "purple": ("Grape Mentats", "54306e", "54306e", "3a2a22"), "forest": ("Ranger Green", "1c4a2c", "b9ab88", "4a3020"),
+    "navy": ("Midnight Navy", "18264c", "5b5a55", "5a231c"), "glow": ("Glowing Green", "7fa62c", "2a2826", "4d4630"),
 }
 tint = lambda h: np.clip(lin(rgb(h)) * TOP, 0, 1)  # noqa: E731
 SKINS = []

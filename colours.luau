@@ -11,6 +11,13 @@ PAINT = {
         { key = "teal", name = "Diner Teal" },
         { key = "grey", name = "Primer Grey" },
         { key = "mustard", name = "Mustard" },
+        { key = "white", name = "Bone White" },
+        { key = "orange", name = "Sunset Orange" },
+        { key = "pink", name = "Bubblegum Pink" },
+        { key = "purple", name = "Grape Mentats" },
+        { key = "forest", name = "Ranger Green" },
+        { key = "navy", name = "Midnight Navy" },
+        { key = "glow", name = "Glowing Green" },
     },
     patterns = {
         { key = "none", name = "Plain" },

@@ -72,14 +72,37 @@ and the car leaves its buttons alone. With any button changed from its default, 
 
 ### Paint and vehicle stations
 
-The car comes in nine colours, plain or with racing stripes, flames, an army star or a raider's patchwork, road-worn or
+The car comes in sixteen colours, plain or with racing stripes, flames, an army star or a raider's patchwork, road-worn or
 rusted out. Called with its key it is rust, or whatever look it already has. The others are for vehicle station mods: another
 code mod can have the car built on a spot in a look through `mod_interop`; the calls are described in `main.luau`
 under "vehicle stations". With such a mod installed the call key stops working, unless *call_anywhere* is on.
 `Dust_Paint <look>` in the console repaints the car standing there, for testing.
 
-Colour, pattern and dirt are three layers in the same place (`vehicle-tools/layers.py`). All 90 looks share the shape and the
+Colour, pattern and dirt are three layers in the same place (`vehicle-tools/layers.py`). All 160 looks share the shape and the
 pictures in `assets/paint`; each has a small `.gltf` that says which of them to use and how to dye them.
+
+### Weapons
+
+The Dustrunner has room for a weapon on its hood or fenders and a turret on its roof cage, but the gun models are not part of this
+repository, so without them nothing is shown there. The code is here for every vehicle (`weapons.luau`): LB (left mouse) fires the front
+weapon, RB (right mouse) the turret, which follows the camera; with only one fitted, either does. A vehicle takes the
+weapons it has `mounts` for in `car.luau`. Machine guns, launchers and small turrets fire
+the game's own ammo from the shared trunk; only energy weapons need none, and they overheat instead. What the guns sit on is
+made by `vehicle-tools/build_mounts.py`. A vehicle that carries guns brings their models itself, in `assets/mounts`.
+
+A vehicle with a `bed` in `car.luau` has room for a gunner (`gunner.luau`): the nearest companion who can hold a gun gets on with you and
+fires the turret at enemies. With a `gunner_seat` and `gunner_grips` instead, as in the Dustrunner, they sit beside you. `bay` is
+room that is kept free behind the cage; nothing uses it yet.
+
+### Playing together
+
+In co-op everyone has their own vehicle and sees the others': the paint, wheels, guns, driver and gunner, shots and headlights
+(`together.luau`). All players need the same version. What it cannot do:
+
+- Nobody can get into, bump into or open the trunk of someone else's.
+- The host's game decides who is hurt, so it fires a guest's shots. Kills count as the host's; the experience is shared by the game.
+- A guest's gunner is not seen by the others. With three or more players, neither is a guest at the wheel.
+- In co-op your own body is kept below the ground while you drive as the host, or it would stand through the roof in the others' games.
 
 ### Good to know
 
@@ -163,9 +186,10 @@ and `stand` is the side stand. `grips` and `pegs` are where the rider's hands an
 stands on two close pairs of wheels and is kept upright; the lean into a bend is worked out for the picture
 (`Physics.lean`). `wheels` names each of the two parts twice, left and right of the middle.
 
-`python3 vehicle-tools/build_dustrunner.py` builds the Dustrunner itself, sound
-and paint included (about a minute; needs numpy and Pillow); everything in it is made by that script and is under this
-repository's licence.
+The Dustrunner is a buggy for two. Its shapes were made with a script that is not in this repository, and painted by `vehicle-tools`; nothing in it
+is the game's, and it is under this repository's licence. `python3 vehicle-tools/build_dustrunner.py` makes the engine and boost
+sounds; with `--first-model` it also puts back the one-seater of earlier versions, over the model that is there (needs numpy and
+Pillow).
 
 ## Handling
 

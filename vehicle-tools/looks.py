@@ -30,6 +30,8 @@ VEHICLES = {
                        stars=[(-27, 57.5, 5.4), (20, 31, 5.6)], holes=None),
     "dustrunner": dict(size=1.2, low=(48, 16), tyre=27.0, tread=False, white=False, nose=-122, reach=0.55, wide=42, stripe=(3.5, 12.5),
                        stars=[(5, 48, 9), (-78, None, 15)], holes=None),
+    "buggy": dict(size=1.35, low=(46, 16), tyre=27.0, tread=False, white=False, nose=-131, reach=0.62, wide=38, stripe=(3.4, 12.2),
+                  stars=[(20, 38, 9.5), (-92, None, 14)], holes=(5, -40, 30, 26, 50)),
 }
 V: dict = {}
 
@@ -164,6 +166,10 @@ def gaps(P, tags):
         lines += [line(abs(x) - 52, 1.0) * (tags == "bed") * (y > 208)]
     elif V["key"] == "dustrunner":
         lines = [line(y + 45.5, 0.8) * (abs(x) < 38) * (z > 45)]
+    elif V["key"] == "buggy":  # the lid of the nose, and where the nose is bolted on
+        on = tags == "nose"
+        lines = [line(y + 58, 0.7) * on, line(abs(x) - np.interp(y, [-112, -104, -58], [6, 19, 27]), 0.8) * on * (z > 50) * (y > -112) * (y < -58),
+                 line(y + 112, 0.7) * on * (abs(x) < 6) * (z > 50), line(y + 31, 0.6) * (tags == "tub") * (abs(x) > 30), line(y - 20, 0.6) * (tags == "tub") * (abs(x) > 30)]
     else:
         lines = [line(y - 49.6, 0.35) * (tags == "rear") * (abs(x) > 12)]
     return np.max(lines, axis=0)
@@ -239,7 +245,7 @@ def colour(name, coat, wear, P, N, ao, bend, tags, vehicle):
         return finish(*rusted(c, 0.45 - 0.2 * cap, 0.85 * cap, 0 * one, wear + 0.01))
     if name == "seat":
         pleat = abs(((x * size + 58) / 9.5) % 1 - 0.5) * 2
-        crack = step(0.06, 0.02, abs(fbm(F, 6, 3, 41) - 0.5)) * step(0.45, 0.6, big)
+        crack = step(*((0.02, 0.006) if V["key"] == "buggy" else (0.06, 0.02)), abs(fbm(F, 6, 3, 41) - 0.5)) * step(0.45, 0.6, big)
         c = coat * (0.75 + 0.45 * mid)[:, None] * (0.72 + 0.28 * step(1, 0.75, pleat))[:, None]
         return finish(over(c, rgb("9a8560"), crack * 0.6), 0.55 + 0.2 * mid, 0 * one, (-0.8 * pleat ** 4 - 0.2 * crack) / size, 0.6)
     if name == "rocket":
@@ -270,6 +276,8 @@ def colour(name, coat, wear, P, N, ao, bend, tags, vehicle):
     if name == "plate":
         side = np.sign(y)
         u, v = (x - np.where(side < 0, 12, -26)) / 15, (z - np.where(side < 0, 33, 41)) / 6.5
+        if V["key"] == "buggy":
+            u, v = x / 11, (z - 40) / 4.5
         marks = (np.sin(u * 17) * np.sin(u * 7 + 1) > 0.05) * (abs(v) < 0.55) * (abs(u) < 0.82) + (np.maximum(abs(u), abs(v)) > 0.92)
         return finish(*rusted(over(flat("b9ab7c"), rgb("2c3a50"), np.clip(marks, 0, 1) * 0.85), 0.5 * one, 0 * one, 0.2 * np.clip(marks, 0, 1), wear + 0.01))
     if name == "soot":

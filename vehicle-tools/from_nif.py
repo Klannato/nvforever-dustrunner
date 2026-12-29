@@ -185,7 +185,10 @@ def _strip(points) -> list[tuple[int, int, int]]:
 def _triangles(data: dict) -> list[tuple[int, int, int]]:
     if data.get("points"):
         return [t for strip in data["points"] for t in _strip(strip)]
-    return [tuple(t.values()) if isinstance(t, dict) else tuple(t) for t in data.get("triangles") or []]
+    found = data.get("triangles") or []
+    if found and isinstance(found[0], int):  # one long list, as creatures have it
+        return list(zip(found[::3], found[1::3], found[2::3]))
+    return [tuple(t.values()) if isinstance(t, dict) else tuple(t) for t in found]
 
 
 def read_shapes(doc: dict) -> list[Shape]:

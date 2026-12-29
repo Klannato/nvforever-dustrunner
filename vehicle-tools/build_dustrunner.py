@@ -1,6 +1,7 @@
-"""Build the Dustrunner's model, engine sound and measurements from nothing.
+"""Build the Dustrunner's sounds from nothing, and the one-seater it was at first.
 
-    python vehicle-tools/build_dustrunner.py
+    python vehicle-tools/build_dustrunner.py                  the sounds
+    python vehicle-tools/build_dustrunner.py --first-model    and the first model, over the one that is there
 
 Everything is generated here (no game or third-party assets), so the mod may be
 shared. The looks need numpy and Pillow; the output is the same on every run.
@@ -12,6 +13,7 @@ import math
 import os
 import random
 import struct
+import sys
 import wave
 import zlib
 
@@ -449,6 +451,11 @@ def boost_sound(path: str, rate: int = 22050) -> None:
 
 
 def main() -> int:
+    os.makedirs(os.path.join(MOD, "assets", "audio"), exist_ok=True)
+    engine_sound(os.path.join(MOD, "assets", "audio", "engine.wav"))
+    boost_sound(os.path.join(MOD, "assets", "audio", "boost.wav"))
+    if "--first-model" not in sys.argv:
+        return 0
     global bake, layers, looks
     import layers
     import looks
@@ -464,7 +471,6 @@ def main() -> int:
         shade(part)
 
     exhausts = [(-29, -124, 66.5), (29, -124, 66.5)]
-    os.makedirs(os.path.join(MOD, "assets", "audio"), exist_ok=True)
     skins, painted = paint_all(parts)
     materials = layers.plain(skins)
     glb.add_flames(painted, materials, exhausts)
@@ -472,8 +478,6 @@ def main() -> int:
         os.path.join(MOD, "car.luau"), "dustrunner", "Dust_", "Dustrunner", "assets/rust_none_worn.gltf", parts, STEERING_AXIS,
         exhausts,
     )
-    engine_sound(os.path.join(MOD, "assets", "audio", "engine.wav"))
-    boost_sound(os.path.join(MOD, "assets", "audio", "boost.wav"))
     return layers.finish(MOD, painted, materials, skins)
 
 

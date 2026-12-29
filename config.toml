@@ -73,6 +73,16 @@ type = "text"
 default = "LShift"
 description = "Hold for the boost: about 3 seconds of it, which come back in about 8."
 
+[key_front]
+type = "text"
+default = "MouseLeft"
+description = "Fires the front weapon. With only one weapon fitted, either button fires it."
+
+[key_turret]
+type = "text"
+default = "MouseRight"
+description = "Fires the turret, which follows the camera."
+
 [pad_drive]
 type = "text"
 default = "PadY"
@@ -112,3 +122,13 @@ description = "Controller button that opens the trunk."
 type = "text"
 default = "PadDpadLeft"
 description = "Controller button that switches the headlights."
+
+[pad_front]
+type = "text"
+default = "PadLB"
+description = "Controller button that fires the front weapon."
+
+[pad_turret]
+type = "text"
+default = "PadRB"
+description = "Controller button that fires the turret."
