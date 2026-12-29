@@ -28,7 +28,7 @@ end
 -- front of the mount they begin. `speed` and `drop`, how they fly and fall, in units a second (squared); 7000 and
 -- nothing if left out. `rate` is in shots a second. `scale` makes up for the player's skill, which the engine does not
 -- count for these shots. Energy weapons overheat: `heat` is what a shot adds, of 1. All others use `ammo` from the trunk,
--- the first kind there is. `signal` is its number for the HUD mod, or `base` where its numbers begin and `most` how many it has.
+-- the first kind there is. `low` and `high`: how far a turret can tilt without touching what is under it, -0.3 and 1 if left out. `signal` is its number for the HUD mod, or `base` where its numbers begin and `most` how many it has.
 local RIFLE = { nv(0x4240), nv(0x140A9F), nv(0x13E441), nv(0x13E440) } -- 5.56mm
 Weapons.FRONT = {
     { key = "none", name = "No weapon" },
@@ -38,11 +38,25 @@ Weapons.FRONT = {
     },
     {
         key = "laser", name = "Gatling laser", fires = nv(0x432E), mount = "single", parts = { bracket = "foot", laser = "gun" }, signal = 3,
-        rate = 18, heat = 0.019, scale = 1.8, muzzle = 46, loop = nv(0x9B8DD), reach = 0.2, beam = true,
+        rate = 18, heat = 0.019, scale = 1.8, muzzle = 54, loop = nv(0x9B8DD), reach = 0.2, beam = true,
     },
     {
         key = "turrets", name = "Small turrets", fires = nv(0x906DF), mount = "pair", parts = { turret_foot = "yaw", turret_head = "gun" }, signal = 2,
-        rate = 10, scale = 1.6, muzzle = 46, sound = nv(0x36ADB), reach = math.rad(60), ammo = RIFLE, unit = "5.56mm rounds",
+        rate = 10, scale = 1.6, muzzle = 46, sound = nv(0x36ADB), reach = math.rad(55), ammo = RIFLE, unit = "5.56mm rounds", most = 4999,
+    },
+    -- at a motorcycle's side
+    {
+        key = "bike_gun", name = "Light machine gun", fires = nv(0x906DF), mount = "side", parts = { bracket = "foot", guns = "gun" }, base = 25000, most = 4999,
+        rate = 11, scale = 1.6, muzzle = 60, sound = nv(0x36ADB), reach = 0.2, ammo = RIFLE, unit = "5.56mm rounds",
+    },
+    {
+        key = "bike_missiles", name = "Missile launcher", fires = nv(0x4340), mount = "side", parts = { bike_post = "foot", bike_missiles = "gun" }, base = 31000, most = 499,
+        rate = 0.6, scale = 1, muzzle = 48, sound = nv(0x3C942), speed = 1550, kick = 3, reach = 0.2,
+        ammo = { nv(0x29383), nv(0x13E44C), nv(0x13E44B) }, unit = "missiles",
+    },
+    {
+        key = "bike_flamer", name = "Flamer", fires = nv(0x432D), mount = "side", parts = { bike_post = "foot", bike_tank = "foot", bike_flamer = "gun" }, base = 31500, most = 1200,
+        rate = 8, scale = 2, muzzle = 47, loop = nv(0x50F8E), kick = 0.3, reach = 0.2, ammo = { nv(0x29371), nv(0x166F62) }, unit = "flamer fuel",
     },
 }
 Weapons.TURRET = {
@@ -50,28 +64,32 @@ Weapons.TURRET = {
     {
         key = "minigun", name = "Minigun", fires = nv(0x433F), mount = "turret", signal = 1,
         parts = { pintle = "yaw", cradle = "gun", minigun = "gun", minigun_pack = "yaw", minigun_barrels = "spin" },
-        rate = 20, scale = 2, muzzle = 70, loop = nv(0x3BDF1), spin = 0.35,
+        rate = 20, scale = 2, muzzle = 70, high = 0.8, loop = nv(0x3BDF1), spin = 0.35,
         ammo = { nv(0x6B53D), nv(0x13E43F), nv(0x1613FF), nv(0x121150) }, unit = "5mm rounds",
     },
     {
         key = "grenades", name = "Grenade machinegun", fires = nv(0x90A6A), mount = "turret", signal = 2,
-        parts = { pintle = "yaw", cradle = "gun", grenades = "gun", grenades_pack = "yaw" }, near = 500, most = 4999,
+        parts = { pintle = "yaw", cradle = "gun", grenades = "gun", grenades_pack = "yaw" }, near = 500, most = 4999, high = 0.7,
         rate = 3, scale = 1, muzzle = 56, sound = nv(0x1236AA), speed = 2000, drop = 1030, kick = 3,
         ammo = { nv(0x96C40), nv(0x13E449) }, unit = "25mm grenades",
     },
     {
         key = "missiles", name = "Missile launcher", fires = nv(0x4340), mount = "turret", signal = 3,
-        parts = { pintle = "yaw", cradle = "gun", missiles = "gun", missiles_pack = "yaw" }, near = 500,
+        parts = { pintle = "yaw", cradle = "gun", missiles = "gun", missiles_pack = "yaw" }, near = 500, most = 999, high = 0.8,
         rate = 0.6, scale = 1, muzzle = 54, sound = nv(0x3C942), speed = 1550, kick = 4,
         ammo = { nv(0x29383), nv(0x13E44C), nv(0x13E44B) }, unit = "missiles",
     },
     -- on a roll cage or a roof, worked from inside
     {
-        key = "cage_gun", name = "Machine gun turret", fires = nv(0x906DF), mount = "cage", parts = { cage_foot = "yaw", cage_gun = "gun" }, base = 25000, most = 4999,
+        key = "cage_gun", name = "Machine gun turret", fires = nv(0x906DF), mount = "cage", parts = { cage_foot = "yaw", cage_gun = "gun" }, base = 25000, most = 4999, low = -0.2,
         rate = 12, scale = 1.6, muzzle = 52, sound = nv(0x36ADB), ammo = RIFLE, unit = "5.56mm rounds",
     },
     {
-        key = "cage_laser", name = "Laser turret", fires = nv(0x7B239), mount = "cage", parts = { cage_laser_foot = "yaw", cage_laser = "gun" }, base = 32100, most = 120,
+        key = "cage_long", name = "Long gun", fires = nv(0x8F21C), mount = "cage_long", parts = { cage_long_foot = "yaw", cage_long = "gun" }, base = 31000, most = 999,
+        rate = 1.6, scale = 1.3, muzzle = 80, sound = nv(0x13307A), kick = 5, ammo = { nv(0x8ECFF), nv(0x13E445), nv(0x13E444), nv(0x140AA1) }, unit = ".50 MG rounds",
+    },
+    {
+        key = "cage_laser", name = "Laser turret", fires = nv(0x7B239), mount = "cage_small", parts = { cage_laser_foot = "yaw", cage_laser = "gun" }, base = 32100, most = 120,
         rate = 12, heat = 0.022, scale = 3, muzzle = 23, sound = nv(0x4452C), beam = true, kick = 0.4,
     },
     {
@@ -235,6 +253,10 @@ end
 local function build(into, items)
     for part, item in items do
         local at = CAR.mounts[item.mount]
+        local under = CAR.carriers and CAR.carriers[item.mount]
+        if under then -- what this vehicle has between itself and guns there, made in its own place
+            add_mesh(into, under, part, vec(0, 0, 0), "foot")
+        end
         for _, mount in if at.x then { at } else at do
             for model, role in item.parts do
                 add_mesh(into, model, part, mount, role)
@@ -423,7 +445,7 @@ function Weapons.hunt(origin, right, ahead, up)
                 local at = chest_of(ref)
                 local far = length(at - base)
                 local yaw, pitch = angles_to(base, at, right, ahead, up)
-                if far < HUNT and far > (item.near or 200) and pitch > -0.3 and pitch < 1 then
+                if far < HUNT and far > (item.near or 200) and pitch > (item.low or -0.3) and pitch < (item.high or 1) then
                     local free = math.max(item.muzzle, clear_of_car(mount, yaw, pitch))
                     if free < far - 40 then
                         table.insert(list, { ref = ref, at = at, far = far * (if quarry and quarry.ref == ref then 0.6 else 1), way = { base + unit(at - base) * free, at } })
@@ -561,7 +583,7 @@ function Weapons.pose(dt, origin, right, ahead, up, target, theirs)
         end
         local s = state[part]
         if part == "turret" then
-            pitch = clamp(pitch, -0.3, 1.0)
+            pitch = clamp(pitch, item.low or -0.3, item.high or 1)
             aim.yaw = near_to(aim.yaw, yaw, 4.5 * dt)
             aim.pitch += clamp(pitch - aim.pitch, -3 * dt, 3 * dt)
         else

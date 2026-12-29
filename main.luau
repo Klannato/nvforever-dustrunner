@@ -1238,13 +1238,24 @@ local function burn(centre, right, ahead, up)
     end
 end
 
---- The headlights: `lamp` is the light there is, or nil, and so is what it returns.
-local function shine(lamp, lit, centre, ahead, up)
+--- The headlights: `lamp` is the light there is, or nil, and so is what it returns. The glass of the lamps is in the model
+--- once more, glowing and too small to see until it is blown up. `of` is whose it is, this car or a copy.
+local function shine(lamp, lit, centre, ahead, up, of, angle)
+    local now = if lit then of.handle else false
+    if CAR.lamps and of.handle and (of.shown_lit ~= now or (lit and CAR.two_wheels)) then
+        of.shown_lit = now
+        local size = if lit then 100 else 1
+        local axis = CAR.steering_axis
+        vehicles.set_part_transform(of.handle, "shine", nil, if CAR.two_wheels then spin(vec(axis.x, axis.y, axis.z), -angle) else nil, { x = size, y = size, z = size })
+        if CAR.two_wheels then
+            vehicles.set_part_transform(of.handle, "shine_tail", nil, nil, { x = size, y = size, z = size })
+        end
+    end
     if not lit then
         return release(lamp)
     end
     local spec = {
-        kind = "spot", anchor = { world = table_of(centre + ahead * (CAR.hull_max.y + 6) + up * 26) },
+        kind = "spot", anchor = { world = table_of(centre + ahead * (CAR.hull_max.y + 6) + up * (if CAR.lamps then CAR.lamps.z - Physics.com_height() else 26)) },
         direction = table_of(ahead - up * 0.1), color = { r = 1, g = 0.93, b = 0.78 }, intensity = 4500, radius = 4000,
         inner_angle = 0.2, outer_angle = 0.6, casts_shadows = false,
     }
@@ -1395,7 +1406,7 @@ local function show(dt)
         end
     end
     raise_dust(centre, right, ahead, up)
-    car.lamp = shine(car.lamp, car.lights, centre, ahead, up)
+    car.lamp = shine(car.lamp, car.lights, centre, ahead, up, car, car.controls.angle or 0)
     burn(centre, right, ahead, up)
     if seated then
         for _, name in HELD do
