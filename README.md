@@ -1,5 +1,9 @@
 # Dustrunner — a drivable car for NVForever
 
+> **This repository is no longer updated.** The Dustrunner is continued as part of
+> [Rob-Co Catch-A-Ride](https://github.com/Klannato/RobCo-Catch-A-Ride), which is private for now. The version
+> here still works on its own.
+
 This is a car you can drive, as a NVForever code mod: no ESP, no
 xNVSE, no game assets. It replaces the upstream `wasteland-buggy` example, which
 cannot be driven on NVForever 0.10.1 ([why](https://github.com/Klannato/nvforever-testsuite/blob/main/docs/engine-bugs.md)). `vehicle-tools`
